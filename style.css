@@ -1,0 +1,550 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: #dce7f2;
+  color: #142030;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  background: #dce7f2;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Top floating bar */
+.top-bar {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.search-row {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.search-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-radius: 12px;
+  padding: 0 10px;
+  height: 42px;
+  box-shadow: 0 4px 16px rgba(15, 36, 62, 0.16);
+  border: 1px solid rgba(15, 36, 62, 0.08);
+}
+
+.search-icon {
+  font-size: 14px;
+  margin-right: 6px;
+  opacity: 0.6;
+}
+
+#search-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: #142030;
+  min-width: 0;
+}
+
+.icon-btn {
+  border: none;
+  background: transparent;
+  color: #526275;
+  font-size: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.icon-btn:active {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.pill-btn {
+  border: 1px solid rgba(15, 36, 62, 0.12);
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  color: #142030;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 12px;
+  height: 42px;
+  border-radius: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 36, 62, 0.14);
+  white-space: nowrap;
+}
+
+.pill-btn.active {
+  background: #0F243E;
+  color: #ffffff;
+  border-color: #0F243E;
+}
+
+/* Search dropdown */
+.search-results {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.98);
+  border-radius: 12px;
+  max-height: 260px;
+  overflow-y: auto;
+  box-shadow: 0 8px 24px rgba(15, 36, 62, 0.22);
+  border: 1px solid rgba(15, 36, 62, 0.1);
+}
+
+.search-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #eef2f6;
+  cursor: pointer;
+}
+
+.search-item:last-child {
+  border-bottom: none;
+}
+
+.search-item:hover, .search-item:active {
+  background: #f0f5fa;
+}
+
+.search-num {
+  min-width: 28px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.search-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-name {
+  font-weight: 700;
+  font-size: 13px;
+  color: #142030;
+}
+
+.search-sub {
+  font-size: 11px;
+  color: #5c6c7d;
+}
+
+/* Sector quick-jump chips */
+.sector-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.sector-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  border: none;
+  background: rgba(255, 255, 255, 0.93);
+  color: #142030;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 36, 62, 0.14);
+  transition: transform 0.12s;
+}
+
+.chip:active {
+  transform: scale(0.95);
+}
+
+.chip.active {
+  background: #0F243E;
+  color: #fff;
+}
+
+/* GPS Banner */
+.gps-banner {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 90px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 950;
+  background: rgba(15, 36, 62, 0.92);
+  color: #fff;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  max-width: calc(100vw - 24px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gps-dot-mini {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+  flex-shrink: 0;
+}
+
+.gps-banner.error .gps-dot-mini {
+  background: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.35);
+}
+
+.gps-banner.demo .gps-dot-mini {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35);
+}
+
+/* Demo panel */
+.demo-panel {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 52px);
+  right: 10px;
+  z-index: 1050;
+  width: min(310px, calc(100vw - 20px));
+  background: rgba(255, 255, 255, 0.98);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 10px 30px rgba(15, 36, 62, 0.26);
+  border: 1px solid rgba(15, 36, 62, 0.1);
+}
+
+.demo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.demo-sub {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  color: #556578;
+}
+
+.demo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.demo-spot-btn {
+  text-align: left;
+  border: 1px solid #dde5ee;
+  background: #f7fafd;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #142030;
+  cursor: pointer;
+}
+
+.demo-spot-btn:hover, .demo-spot-btn:active {
+  background: #e6f0fa;
+  border-color: #2563eb;
+}
+
+.demo-stop-btn {
+  margin-top: 8px;
+  width: 100%;
+  border: none;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+/* Floating Action Buttons */
+.fab-stack {
+  position: fixed;
+  right: 14px;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fab {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0F243E;
+  box-shadow: 0 4px 16px rgba(15, 36, 62, 0.24);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s, background 0.15s;
+}
+
+.fab:active {
+  transform: scale(0.92);
+}
+
+.fab-primary {
+  background: #0F243E;
+  color: #ffffff;
+}
+
+.fab-primary.tracking {
+  background: #0284c7;
+  box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.28), 0 4px 16px rgba(15, 36, 62, 0.28);
+}
+
+/* Interactive Lift Pill Markers */
+.lift-marker-wrap {
+  background: transparent;
+  border: none;
+}
+
+.lift-pill {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid var(--c);
+  border-radius: 4px;
+  box-shadow: 0 1.5px 5px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+.lift-pill:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+  z-index: 9999 !important;
+}
+
+.lift-pill-num {
+  background: var(--c);
+  color: #fff;
+  font-weight: 800;
+  padding: 2.5px 4.5px;
+  border-radius: 2px 0 0 2px;
+}
+
+.lift-pill-name {
+  color: #0f1c2e;
+  font-weight: 700;
+  padding: 2.5px 5px;
+}
+
+.labels-hidden .lift-pill-name {
+  display: none;
+}
+
+.labels-hidden .lift-pill {
+  border-radius: 999px;
+}
+
+.labels-hidden .lift-pill-num {
+  border-radius: 999px;
+  padding: 2.5px 5px;
+}
+
+/* Pulsing GPS Marker */
+.gps-beacon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+}
+
+.gps-pulse {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  background: rgba(14, 165, 233, 0.35);
+  animation: pulse 2s infinite ease-out;
+}
+
+.gps-core {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #0284c7;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes pulse {
+  0% { transform: scale(0.5); opacity: 0.9; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+/* Lift Detail Bottom Sheet */
+.lift-sheet {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 1020;
+  max-width: 520px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(12px);
+  border-radius: 18px;
+  padding: 10px 14px 14px;
+  box-shadow: 0 10px 32px rgba(15, 36, 62, 0.28);
+  border: 1px solid rgba(15, 36, 62, 0.08);
+}
+
+.sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  margin: 0 auto 10px;
+}
+
+.sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.sheet-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheet-num {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #0F243E;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+}
+
+#sheet-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f1c2e;
+}
+
+.sheet-sector {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5a6a7d;
+}
+
+.sheet-meta {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.meta-card {
+  background: #f4f7fb;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.meta-label {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.meta-card strong {
+  font-size: 13px;
+  color: #0f1c2e;
+}
+
+.status-open { color: #15803d !important; }
+.status-soon { color: #d97706 !important; }
+.status-closed { color: #dc2626 !important; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  background: #0F243E;
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+/* Hide default Leaflet attribution clutter on tiny mobile screens */
+.leaflet-control-attribution {
+  font-size: 9px !important;
+  background: rgba(255, 255, 255, 0.65) !important;
+}
