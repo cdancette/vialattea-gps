@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="./assets/icon-192.png" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="stylesheet" href="./vendor/leaflet.css" />
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <link rel="stylesheet" href="./style.css?v=12" />
 </head>
 <body class="page-3d zoom-low">
   <div id="map"></div>
@@ -24,17 +24,11 @@
         <input
           id="search-input"
           type="search"
-          placeholder="Remontée, piste ou resto…"
+          placeholder="Rechercher remontée, piste ou resto…"
           autocomplete="off"
         />
         <button id="search-clear" class="icon-btn hidden" aria-label="Effacer">✕</button>
       </div>
-      <button id="btn-beginner" class="pill-btn beginner-btn" title="Afficher uniquement les pistes vertes et bleues">
-        <span>Débutant</span>
-      </button>
-      <button id="btn-labels" class="pill-btn active" title="Afficher/Masquer les noms">
-        <span>Noms</span>
-      </button>
       <a href="./index.html" class="pill-btn nav-link-btn" title="Revenir au plan illustré">
         <span>Plan 2D</span>
       </a>
@@ -43,6 +37,9 @@
     <div id="search-results" class="search-results hidden"></div>
 
     <div class="sector-chips" id="sector-chips">
+      <button id="btn-beginner" class="chip chip-toggle beginner-btn" title="Afficher uniquement les pistes vertes et bleues">Débutant</button>
+      <button id="btn-labels" class="chip chip-toggle active" title="Afficher/Masquer les noms">Noms</button>
+      <span class="chip-sep"></span>
       <button class="chip active" data-sector="all">Tout</button>
     </div>
   </header>
@@ -108,6 +105,6 @@
 
   <script src="./vendor/leaflet.js"></script>
   <script src="./data_3d.js?v=11"></script>
-  <script src="./relief3d.js?v=11"></script>
+  <script src="./relief3d.js?v=12"></script>
 </body>
 </html>

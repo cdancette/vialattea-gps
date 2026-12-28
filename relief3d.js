@@ -174,7 +174,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v11 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v12 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -837,9 +837,9 @@
     sectorChips.appendChild(btn);
   }
   sectorChips.addEventListener('click', (e) => {
-    const btn = e.target.closest('.chip');
+    const btn = e.target.closest('.chip[data-sector]');
     if (!btn) return;
-    sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    sectorChips.querySelectorAll('.chip[data-sector]').forEach((c) => c.classList.remove('active'));
     btn.classList.add('active');
     const sec = sectors.find((s) => s.id === btn.dataset.sector);
     if (!sec) map.flyToBounds(bounds, { duration: 0.55 });
@@ -847,7 +847,7 @@
   });
 
   document.getElementById('btn-reset').addEventListener('click', () => {
-    sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.sector === 'all'));
+    sectorChips.querySelectorAll('.chip[data-sector]').forEach((c) => c.classList.toggle('active', c.dataset.sector === 'all'));
     map.flyToBounds(bounds, { duration: 0.55 });
   });
 
