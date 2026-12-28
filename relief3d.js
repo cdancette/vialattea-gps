@@ -1,6 +1,6 @@
 (() => {
   const D = window.VIALATTEA_3D;
-  const { proj, dem, pistes, lifts, peaks, villages, sectors } = D;
+  const { proj, dem, pistes, lifts, blds = [], rds = [], restos = [], peaks, villages, sectors } = D;
 
   const DIFF_COLOR = { n: '#16a34a', e: '#1d4ed8', i: '#dc2626', a: '#111827' };
   const DIFF_LABEL = { n: 'Verte (Très facile)', e: 'Bleue (Facile)', i: 'Rouge (Moyenne)', a: 'Noire (Difficile)' };
@@ -117,6 +117,24 @@
     }
   }
 
+  // Precompute bounding boxes for village buildings & roads for sub-millisecond viewport culling
+  const bldItems = blds.map((pts) => {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    return { pts, bb: [minX, minY, maxX, maxY] };
+  });
+  const rdItems = rds.map((r) => {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of r.p) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    return { m: r.m, pts: r.p, bb: [minX, minY, maxX, maxY] };
+  });
+
   function findNearestPiste(mx, my, maxDist = 26) {
     let best = null, bestD = Infinity;
     for (const p of pistes) {
@@ -156,7 +174,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v10 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v11 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -166,6 +184,7 @@
   let showLabels = true;
   let beginnerOnly = false;
   let hitLiftBoxes = []; // Screen-space hit boxes for instant tap selection
+  let hitRestoBoxes = []; // Screen-space hit boxes for clickable mountain restaurants
 
   const VectorSkiLayer = L.Layer.extend({
     onAdd(m) {
@@ -243,6 +262,7 @@
 
       ctx.clearRect(0, 0, W, H);
       hitLiftBoxes = [];
+      hitRestoBoxes = [];
 
       // Visible map-coordinate bounding box for instant culling
       const sw = m.layerPointToLatLng([ox - 40, oy + H + 40]);
@@ -265,6 +285,49 @@
 
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+
+      // ---------------------------------------------------------------------
+      // PASS 0: CRISP VECTOR VILLAGE ROADS & CHALETS (only when zoomed >= 0.35)
+      // ---------------------------------------------------------------------
+      if (z >= 0.35) {
+        const rdAlpha = Math.min(0.82, 0.45 + (z - 0.35) * 0.35);
+        // Minor streets
+        ctx.strokeStyle = `rgba(255,255,255,${(rdAlpha * 0.8).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.2, Math.min(3.0, 1.3 + z * 0.45));
+        ctx.beginPath();
+        for (const r of rdItems) {
+          if (r.m || r.bb[2] < vMinX || r.bb[0] > vMaxX || r.bb[3] < vMinY || r.bb[1] > vMaxY) continue;
+          ctx.moveTo(toX(r.pts[0][0]), toY(r.pts[0][1]));
+          for (let i = 1; i < r.pts.length; i++) ctx.lineTo(toX(r.pts[i][0]), toY(r.pts[i][1]));
+        }
+        ctx.stroke();
+
+        // Major village roads
+        ctx.strokeStyle = `rgba(255,255,255,${rdAlpha.toFixed(2)})`;
+        ctx.lineWidth = Math.max(2.0, Math.min(4.6, 2.0 + z * 0.7));
+        ctx.beginPath();
+        for (const r of rdItems) {
+          if (!r.m || r.bb[2] < vMinX || r.bb[0] > vMaxX || r.bb[3] < vMinY || r.bb[1] > vMaxY) continue;
+          ctx.moveTo(toX(r.pts[0][0]), toY(r.pts[0][1]));
+          for (let i = 1; i < r.pts.length; i++) ctx.lineTo(toX(r.pts[i][0]), toY(r.pts[i][1]));
+        }
+        ctx.stroke();
+
+        // Chalets & village buildings (single batched fill + stroke path -> < 1 ms!)
+        ctx.fillStyle = 'rgba(236, 227, 213, 0.90)';
+        ctx.strokeStyle = 'rgba(92, 80, 68, 0.72)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        for (const b of bldItems) {
+          if (b.bb[2] < vMinX || b.bb[0] > vMaxX || b.bb[3] < vMinY || b.bb[1] > vMaxY) continue;
+          const pts = b.pts;
+          ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.stroke();
+      }
 
       // ---------------------------------------------------------------------
       // PASS 1: PISTES (white halo + colored centerline)
@@ -538,6 +601,47 @@
       }
 
       // ---------------------------------------------------------------------
+      // PASS 5B: MOUNTAIN RESTAURANTS & REFUGES (amber badges, clickable!)
+      // ---------------------------------------------------------------------
+      if (showLabels && z >= 0.0) {
+        const rFont = Math.round(8.8 * zScale * 10) / 10;
+        ctx.font = `700 ${rFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+
+        for (const r of restos) {
+          if (!r.hi && z < 1.0) continue; // Show altitude refuges at mid zoom, village spots at deep zoom
+          if (r.x < vMinX || r.x > vMaxX || r.y < vMinY || r.y > vMaxY) continue;
+          const sx = toX(r.x), sy = toY(r.y);
+          if (sx < 24 || sx > W - 24 || sy < 92 || sy > H - 48) continue;
+
+          const label = `🍽 ${r.n}`;
+          const tw = ctx.measureText(label).width + 10;
+          const th = rFont + 6;
+          if (placedBoxes.some((b) => Math.abs(b.x - sx) < (b.w + tw) / 2 + 5 && Math.abs(b.y - sy) < (b.h + th) / 2 + 4)) {
+            continue;
+          }
+          // Avoid overlapping lift badges too
+          if (hitLiftBoxes.some((b) => sx + tw / 2 > b.x1 - ox - 3 && sx - tw / 2 < b.x2 - ox + 3 && sy + th / 2 > b.y1 - oy - 3 && sy - th / 2 < b.y2 - oy + 3)) {
+            continue;
+          }
+          placedBoxes.push({ x: sx, y: sy, w: tw, h: th });
+
+          const bx = sx - tw / 2, by = sy - th / 2;
+          hitRestoBoxes.push({ resto: r, x1: bx + ox, y1: by + oy, x2: bx + tw + ox, y2: by + th + oy });
+
+          fillRoundRect(bx, by, tw, th, 4);
+          ctx.fillStyle = 'rgba(255, 251, 235, 0.96)';
+          ctx.fill();
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.fillStyle = '#92400e';
+          ctx.fillText(label, bx + 5, sy + 0.5);
+        }
+      }
+
+      // ---------------------------------------------------------------------
       // PASS 6: PEAKS & VILLAGES
       // ---------------------------------------------------------------------
       const pkFont = Math.round(10.5 * zScale * 10) / 10;
@@ -587,6 +691,15 @@
       const b = hitLiftBoxes[i];
       if (lp.x >= b.x1 - 4 && lp.x <= b.x2 + 4 && lp.y >= b.y1 - 4 && lp.y <= b.y2 + 4) {
         openLiftSheet(b.lift);
+        return;
+      }
+    }
+
+    // 1B. Check restaurant badge hit boxes
+    for (let i = hitRestoBoxes.length - 1; i >= 0; i--) {
+      const b = hitRestoBoxes[i];
+      if (lp.x >= b.x1 - 4 && lp.x <= b.x2 + 4 && lp.y >= b.y1 - 4 && lp.y <= b.y2 + 4) {
+        openRestoSheet(b.resto);
         return;
       }
     }
@@ -671,6 +784,26 @@
     liftSheet.classList.remove('hidden');
   }
 
+  function openRestoSheet(r) {
+    const numEl = document.getElementById('sheet-num');
+    numEl.textContent = '🍽';
+    numEl.style.background = '#d97706';
+    document.getElementById('sheet-name').textContent = r.n;
+    document.getElementById('sheet-sector').textContent = r.hi ? 'Restaurant / Refuge d\'altitude' : 'Restaurant / Bar station';
+    document.getElementById('meta1-label').textContent = 'Catégorie';
+    document.getElementById('sheet-type').textContent = r.k;
+    document.getElementById('meta2-label').textContent = 'Altitude';
+    document.getElementById('sheet-hours').textContent = `${r.z} m`;
+    const nearL = findNearestLift(r.x, r.y);
+    document.getElementById('meta3-label').textContent = 'Remontée proche';
+    const stEl = document.getElementById('sheet-status');
+    stEl.className = '';
+    stEl.textContent = nearL ? `${nearL.id ? '[' + nearL.id + '] ' : ''}${nearL.name}` : '—';
+    document.getElementById('meta4-label').textContent = 'Accès';
+    document.getElementById('sheet-ped').textContent = r.hi ? 'Skis aux pieds' : 'Village / Front de neige';
+    liftSheet.classList.remove('hidden');
+  }
+
   function openPisteSheet(p) {
     const numEl = document.getElementById('sheet-num');
     numEl.textContent = (p.n || 'P').slice(0, 4);
@@ -744,7 +877,12 @@
       if (pisteHits.length >= 6) break;
     }
 
-    const all = [...liftHits, ...pisteHits];
+    const restoHits = restos
+      .filter((r) => norm(r.n).includes(clean))
+      .slice(0, 5)
+      .map((r) => ({ kind: 'resto', item: r }));
+
+    const all = [...liftHits, ...pisteHits, ...restoHits];
     if (!all.length) {
       searchResults.innerHTML = `<div class="search-item"><div class="search-sub">Aucun résultat pour « ${q} »</div></div>`;
     } else {
@@ -756,6 +894,13 @@
               <span class="search-num" style="background:${l.color}">${l.id || '▲'}</span>
               <div class="search-main"><div class="search-name">${l.name}</div>
               <div class="search-sub">Remontée • ${l.z0}→${l.z1} m • ${l.typeFr}</div></div></div>`;
+          }
+          if (h.kind === 'resto') {
+            const r = h.item;
+            return `<div class="search-item" data-idx="${idx}">
+              <span class="search-num" style="background:#d97706">🍽</span>
+              <div class="search-main"><div class="search-name">${r.n}</div>
+              <div class="search-sub">${r.k} • ${r.z} m</div></div></div>`;
           }
           const p = h.item;
           return `<div class="search-item" data-idx="${idx}">
@@ -781,6 +926,9 @@
     if (hit.kind === 'lift') {
       map.flyTo([hit.item.my, hit.item.mx], 1.25, { duration: 0.6 });
       openLiftSheet(hit.item);
+    } else if (hit.kind === 'resto') {
+      map.flyTo([hit.item.y, hit.item.x], 1.5, { duration: 0.6 });
+      openRestoSheet(hit.item);
     } else {
       map.flyTo([hit.item.my, hit.item.mx], 1.5, { duration: 0.6 });
       openPisteSheet(hit.item);
