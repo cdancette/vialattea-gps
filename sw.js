@@ -1,19 +1,19 @@
-const CACHE_NAME = 'vialattea-gps-2026-v8';
+const CACHE_NAME = 'vialattea-gps-2026-v9';
 const ASSETS = [
   './',
   './index.html',
   './relief3d.html',
-  './style.css?v=8',
+  './style.css?v=9',
   './style.css',
   './app.js',
-  './relief3d.js?v=8',
+  './relief3d.js?v=9',
   './data.js',
-  './data_3d.js?v=8',
+  './data_3d.js?v=9',
   './manifest.webmanifest',
   './vendor/leaflet.css',
   './vendor/leaflet.js',
   './assets/vialattea-map-2026.jpg',
-  './assets/vialattea-relief-3d-base.jpg',
+  './assets/vialattea-relief-3d-base.jpg?v=9',
   './assets/icon-192.png',
   './assets/icon-512.png',
 ];

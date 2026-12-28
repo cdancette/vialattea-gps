@@ -559,6 +559,12 @@ html, body {
   border-color: transparent;
 }
 
+.beginner-btn.active {
+  background: linear-gradient(135deg, #16a34a, #2563eb);
+  color: #ffffff;
+  border-color: transparent;
+}
+
 /* =========================================================================
    RELIEF 3D PAGE: ZOOM-ADAPTIVE LABELS, DIRECTIONAL ARROWS, VILLAGES & PEAKS
    ========================================================================= */

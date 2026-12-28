@@ -120,6 +120,7 @@
   function findNearestPiste(mx, my, maxDist = 26) {
     let best = null, bestD = Infinity;
     for (const p of pistes) {
+      if (beginnerOnly && p.d !== 'n' && p.d !== 'e') continue;
       if (mx < p.bb[0] - maxDist || mx > p.bb[2] + maxDist || my < p.bb[1] - maxDist || my > p.bb[3] + maxDist) continue;
       for (let i = 1; i < p.p.length; i++) {
         const d = pointToSegDist(mx, my, p.p[i - 1][0], p.p[i - 1][1], p.p[i][0], p.p[i][1]);
@@ -155,14 +156,15 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v8 (60fps) • Hors-ligne');
-  L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
+  map.attributionControl.setPrefix('Vialattea Relief 3D v9 (60fps) • Hors-ligne');
+  L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
   // =========================================================================
   // 3. SINGLE HIDPI 60 FPS VECTOR CANVAS LAYER (PISTES + LIFTS + ARROWS + LABELS)
   // =========================================================================
   let showLabels = true;
+  let beginnerOnly = false;
   let hitLiftBoxes = []; // Screen-space hit boxes for instant tap selection
 
   const VectorSkiLayer = L.Layer.extend({
@@ -269,6 +271,7 @@
       // ---------------------------------------------------------------------
       const visiblePistes = [];
       for (const p of pistes) {
+        if (beginnerOnly && p.d !== 'n' && p.d !== 'e') continue;
         if (p.bb[2] < vMinX || p.bb[0] > vMaxX || p.bb[3] < vMinY || p.bb[1] > vMaxY) continue;
         visiblePistes.push(p);
       }
@@ -434,6 +437,7 @@
         ctx.textBaseline = 'middle';
 
         for (const p of namedPistes) {
+          if (beginnerOnly && p.d !== 'n' && p.d !== 'e') continue;
           if (z < -0.55 && p.tier !== 1) continue;
           if (p.bb[2] < vMinX || p.bb[0] > vMaxX || p.bb[3] < vMinY || p.bb[1] > vMaxY) continue;
           const anchors = z >= 0.25 ? getVisibleAnchors(p.p, 300) : [[toX(p.mx), toY(p.my)]];
@@ -606,6 +610,14 @@
     // 3. Check proximity to pistes
     const hitP = findNearestPiste(mx, my, tol);
     if (hitP) openPisteSheet(hitP.piste);
+  });
+
+  // Toggle beginner-only mode (green + blue pistes only)
+  const btnBeginner = document.getElementById('btn-beginner');
+  btnBeginner.addEventListener('click', () => {
+    beginnerOnly = !beginnerOnly;
+    btnBeginner.classList.toggle('active', beginnerOnly);
+    skiLayer._draw();
   });
 
   // Toggle names button

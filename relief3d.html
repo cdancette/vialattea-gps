@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="./assets/icon-192.png" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="stylesheet" href="./vendor/leaflet.css" />
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <link rel="stylesheet" href="./style.css?v=9" />
 </head>
 <body class="page-3d zoom-low">
   <div id="map"></div>
@@ -29,6 +29,9 @@
         />
         <button id="search-clear" class="icon-btn hidden" aria-label="Effacer">✕</button>
       </div>
+      <button id="btn-beginner" class="pill-btn beginner-btn" title="Afficher uniquement les pistes vertes et bleues">
+        <span>Débutant</span>
+      </button>
       <button id="btn-labels" class="pill-btn active" title="Afficher/Masquer les noms">
         <span>Noms</span>
       </button>
@@ -104,7 +107,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="./vendor/leaflet.js"></script>
-  <script src="./data_3d.js?v=8"></script>
-  <script src="./relief3d.js?v=8"></script>
+  <script src="./data_3d.js?v=9"></script>
+  <script src="./relief3d.js?v=9"></script>
 </body>
 </html>
