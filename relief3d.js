@@ -6,7 +6,7 @@
   const DIFF_LABEL = { n: 'Verte (Très facile)', e: 'Bleue (Facile)', i: 'Rouge (Moyenne)', a: 'Noire (Difficile)' };
 
   // =========================================================================
-  // 1. EXACT OFFLINE 3D PROJECTION (GPS lat/lon -> map x/y via offline DEM)
+  // 1. EXACT OFFLINE 3D PROJECTION & GEOMETRY HELPERS
   // =========================================================================
   function getOfflineElev(lat, lon) {
     const u = (proj.lonLeft - lon) / (proj.lonLeft - proj.lonRight);
@@ -43,16 +43,90 @@
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
-  function findNearestPiste(mx, my) {
+  function samplePolyline(pts, frac) {
+    let total = 0;
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({ a: pts[i - 1], dx, dy, len });
+      total += len;
+    }
+    if (total < 1) return null;
+    const target = total * frac;
+    let acc = 0;
+    for (const s of segs) {
+      if (acc + s.len >= target || s === segs[segs.length - 1]) {
+        const t = s.len > 0 ? Math.max(0, Math.min(1, (target - acc) / s.len)) : 0;
+        return {
+          x: s.a[0] + s.dx * t,
+          y: s.a[1] + s.dy * t,
+          // Canvas Y is downward, Leaflet Y is upward -> invert dy for canvas rotation
+          angle: Math.atan2(-s.dy, s.dx),
+          total,
+        };
+      }
+      acc += s.len;
+    }
+    return null;
+  }
+
+  // Precompute bounding boxes, arrows, and label tiers ONCE at startup for ultra-fast culling
+  for (const p of pistes) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of p.p) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    p.bb = [minX, minY, maxX, maxY];
+    p.color = DIFF_COLOR[p.d] || '#dc2626';
+    p.arrows = [];
+    if (p.l >= 28) {
+      const fracs = p.l > 240 ? [0.20, 0.68, 0.88] : p.l > 95 ? [0.26, 0.74] : [0.35];
+      for (const f of fracs) {
+        const sp = samplePolyline(p.p, f);
+        if (sp) p.arrows.push(sp);
+      }
+    }
+    const mid = p.p[Math.floor(p.p.length / 2)];
+    p.mx = mid[0];
+    p.my = mid[1];
+  }
+
+  const namedPistes = pistes.filter((p) => p.n && p.l >= 40).sort((a, b) => b.l - a.l);
+  const t1Placed = [];
+  for (const p of namedPistes) {
+    const isT1 = p.l >= 110 && !t1Placed.some((b) => Math.hypot(b.mx - p.mx, b.my - p.my) < 85);
+    p.tier = isT1 ? 1 : 2;
+    if (isT1) t1Placed.push(p);
+  }
+
+  const SKIP_LIFT_NAMES = new Set(['magic_carpet', 'platter', 'drag_lift', 't-bar', 'chair_lift', 'gondola']);
+  for (const l of lifts) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of l.p) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    l.bb = [minX, minY, maxX, maxY];
+    l.showLabel = Boolean(l.name && !SKIP_LIFT_NAMES.has(l.name));
+    l.arrows = [];
+    for (const f of [0.28, 0.72]) {
+      const sp = samplePolyline(l.p, f);
+      if (sp && !(f === 0.72 && sp.total < 55)) l.arrows.push(sp);
+    }
+  }
+
+  function findNearestPiste(mx, my, maxDist = 26) {
     let best = null, bestD = Infinity;
     for (const p of pistes) {
-      if (!p.n) continue;
+      if (mx < p.bb[0] - maxDist || mx > p.bb[2] + maxDist || my < p.bb[1] - maxDist || my > p.bb[3] + maxDist) continue;
       for (let i = 1; i < p.p.length; i++) {
         const d = pointToSegDist(mx, my, p.p[i - 1][0], p.p[i - 1][1], p.p[i][0], p.p[i][1]);
         if (d < bestD) { bestD = d; best = p; }
       }
     }
-    return bestD <= 26 ? { piste: best, dist: bestD } : null;
+    return bestD <= maxDist ? { piste: best, dist: bestD } : null;
   }
 
   function findNearestLift(mx, my) {
@@ -65,7 +139,7 @@
   }
 
   // =========================================================================
-  // 2. LEAFLET MAP WITH DEEP ZOOM (maxZoom: 3.5) + VECTOR RENDERER
+  // 2. LEAFLET MAP (MAX ZOOM 3.5, ZERO DOM OVERHEAD)
   // =========================================================================
   const bounds = [[0, 0], [proj.H, proj.W]];
   const map = L.map('map', {
@@ -78,231 +152,433 @@
     maxBounds: [[-350, -350], [proj.H + 350, proj.W + 350]],
     maxBoundsViscosity: 0.85,
     zoomControl: false,
-    preferCanvas: true,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v3 • DEM 30m + OSM • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v4 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
   // =========================================================================
-  // 3. CRISP VECTOR CANVAS OVERLAY FOR PISTES, LIFTS & DIRECTIONAL ARROWS
-  //    Redrawn cleanly at screen pixel resolution on every zoom -> ZERO pixelation!
+  // 3. SINGLE HIDPI 60 FPS VECTOR CANVAS LAYER (PISTES + LIFTS + ARROWS + LABELS)
   // =========================================================================
-  const vectorRenderer = L.canvas({ padding: 0.5 });
+  let showLabels = true;
+  let hitLiftBoxes = []; // Screen-space hit boxes for instant tap selection
 
-  // Draw pistes (white halo + colored centerline) as crisp Leaflet vector polylines
-  const pisteLines = [];
-  for (const p of pistes) {
-    const latlngs = p.p.map(([x, y]) => [y, x]);
-    const color = DIFF_COLOR[p.d] || '#dc2626';
-    const isNamed = Boolean(p.n);
+  const VectorSkiLayer = L.Layer.extend({
+    onAdd(m) {
+      this._map = m;
+      const c = L.DomUtil.create('canvas', 'leaflet-zoom-animated ski-vector-canvas');
+      c.style.pointerEvents = 'none';
+      this._canvas = c;
+      this._ctx = c.getContext('2d');
+      m.getPanes().overlayPane.appendChild(c);
 
-    // Subtle white halo
-    L.polyline(latlngs, {
-      renderer: vectorRenderer,
-      color: 'rgba(255,255,255,0.85)',
-      weight: isNamed ? 4.4 : 3.2,
-      interactive: false,
-    }).addTo(map);
-
-    const line = L.polyline(latlngs, {
-      renderer: vectorRenderer,
-      color,
-      weight: isNamed ? 2.4 : 1.6,
-      opacity: 0.96,
-    }).addTo(map);
-
-    line.on('click', () => openPisteSheet(p));
-    pisteLines.push({ p, line, color });
-  }
-
-  // Draw lifts (white halo + dark cable + station dots) as crisp vector polylines
-  for (const l of lifts) {
-    const latlngs = l.p.map(([x, y]) => [y, x]);
-    L.polyline(latlngs, {
-      renderer: vectorRenderer,
-      color: 'rgba(255,255,255,0.9)',
-      weight: 4.5,
-      interactive: false,
-    }).addTo(map);
-
-    const line = L.polyline(latlngs, {
-      renderer: vectorRenderer,
-      color: '#0f172a',
-      weight: 2.2,
-    }).addTo(map);
-    line.on('click', () => openLiftSheet(l));
-
-    // Bottom & top station dots
-    const p0 = l.p[0], p1 = l.p[l.p.length - 1];
-    for (const pt of [p0, p1]) {
-      L.circleMarker([pt[1], pt[0]], {
-        renderer: vectorRenderer,
-        radius: 3.2,
-        color: '#ffffff',
-        weight: 1.5,
-        fillColor: '#0f172a',
-        fillOpacity: 1,
-        interactive: false,
-      }).addTo(map);
-    }
-  }
-
-  // Helper to sample a point + tangent angle at fraction frac (0..1) along polyline pts
-  function samplePolyline(pts, frac) {
-    let total = 0;
-    const segs = [];
-    for (let i = 1; i < pts.length; i++) {
-      const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
-      const len = Math.hypot(dx, dy);
-      segs.push({ a: pts[i - 1], b: pts[i], dx, dy, len });
-      total += len;
-    }
-    if (total < 1) return null;
-    const target = total * frac;
-    let acc = 0;
-    for (const s of segs) {
-      if (acc + s.len >= target || s === segs[segs.length - 1]) {
-        const t = s.len > 0 ? Math.max(0, Math.min(1, (target - acc) / s.len)) : 0;
-        return {
-          x: s.a[0] + s.dx * t,
-          y: s.a[1] + s.dy * t,
-          angleDeg: (Math.atan2(-s.dy, s.dx) * 180) / Math.PI,
-          total,
-        };
+      m.on('moveend zoomend resize viewreset', this._reset, this);
+      if (m.options.zoomAnimation && L.Browser.any3d) {
+        m.on('zoomanim', this._animateZoom, this);
       }
-      acc += s.len;
+      this._reset();
+    },
+
+    onRemove(m) {
+      L.DomUtil.remove(this._canvas);
+      m.off('moveend zoomend resize viewreset', this._reset, this);
+      m.off('zoomanim', this._animateZoom, this);
+    },
+
+    _animateZoom(e) {
+      const m = this._map;
+      const scale = m.getZoomScale(e.zoom);
+      const offset = m._latLngBoundsToNewLayerBounds(this._bounds, e.zoom, e.center).min;
+      L.DomUtil.setTransform(this._canvas, offset, scale);
+    },
+
+    _reset() {
+      const m = this._map;
+      const size = m.getSize();
+      const pad = Math.round(Math.max(size.x, size.y) * 0.15);
+      const topLeft = m.containerPointToLayerPoint([-pad, -pad]);
+      const w = size.x + pad * 2;
+      const h = size.y + pad * 2;
+      this._bounds = L.latLngBounds(
+        m.layerPointToLatLng(topLeft),
+        m.layerPointToLatLng(topLeft.add([w, h]))
+      );
+      this._topLeft = topLeft;
+      this._w = w;
+      this._h = h;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const c = this._canvas;
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      c.style.width = `${w}px`;
+      c.style.height = `${h}px`;
+      L.DomUtil.setPosition(c, topLeft);
+
+      this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this._draw();
+    },
+
+    _draw() {
+      const m = this._map;
+      const ctx = this._ctx;
+      const ox = this._topLeft.x;
+      const oy = this._topLeft.y;
+      const W = this._w;
+      const H = this._h;
+      const z = m.getZoom();
+
+      ctx.clearRect(0, 0, W, H);
+      hitLiftBoxes = [];
+
+      // Visible map-coordinate bounding box for instant culling
+      const sw = m.layerPointToLatLng([ox - 40, oy + H + 40]);
+      const ne = m.layerPointToLatLng([ox + W + 40, oy - 40]);
+      const vMinX = sw.lng, vMaxX = ne.lng, vMinY = sw.lat, vMaxY = ne.lat;
+
+      // Fast map -> canvas pixel conversion
+      const p0 = m.latLngToLayerPoint([0, 0]);
+      const p1 = m.latLngToLayerPoint([1000, 1000]);
+      const scaleX = (p1.x - p0.x) / 1000;
+      const scaleY = (p1.y - p0.y) / 1000;
+      const baseX = p0.x - ox;
+      const baseY = p0.y - oy;
+      const toX = (mx) => baseX + mx * scaleX;
+      const toY = (my) => baseY + my * scaleY;
+
+      const zScale = Math.max(0.75, Math.min(1.38, 0.94 + z * 0.16));
+      const pisteW = Math.max(1.5, Math.min(3.8, 2.2 + z * 0.35));
+      const arrowSize = Math.max(5.5, Math.min(10.5, 7.2 + z * 0.9));
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // ---------------------------------------------------------------------
+      // PASS 1: PISTES (white halo + colored centerline)
+      // ---------------------------------------------------------------------
+      const visiblePistes = [];
+      for (const p of pistes) {
+        if (p.bb[2] < vMinX || p.bb[0] > vMaxX || p.bb[3] < vMinY || p.bb[1] > vMaxY) continue;
+        visiblePistes.push(p);
+      }
+
+      // White halos batched
+      ctx.strokeStyle = 'rgba(255,255,255,0.86)';
+      ctx.lineWidth = pisteW + 2.2;
+      ctx.beginPath();
+      for (const p of visiblePistes) {
+        const pts = p.p;
+        ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+      }
+      ctx.stroke();
+
+      // Colored centerlines grouped by color
+      for (const diffKey of ['n', 'e', 'i', 'a']) {
+        ctx.strokeStyle = DIFF_COLOR[diffKey];
+        ctx.lineWidth = pisteW;
+        ctx.beginPath();
+        for (const p of visiblePistes) {
+          if (p.d !== diffKey) continue;
+          const pts = p.p;
+          ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+        }
+        ctx.stroke();
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS 2: FILLED DOWNHILL PISTE ARROWS (crisp triangle + white border)
+      // ---------------------------------------------------------------------
+      const showAllPisteArrows = z >= -0.75;
+      for (const p of visiblePistes) {
+        if (!showAllPisteArrows && p.l < 110) continue;
+        for (const ar of p.arrows) {
+          const sx = toX(ar.x), sy = toY(ar.y);
+          if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(ar.angle);
+          ctx.beginPath();
+          ctx.moveTo(arrowSize * 0.72, 0);
+          ctx.lineTo(-arrowSize * 0.52, -arrowSize * 0.56);
+          ctx.lineTo(-arrowSize * 0.25, 0);
+          ctx.lineTo(-arrowSize * 0.52, arrowSize * 0.56);
+          ctx.closePath();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS 3: SKI LIFTS (halo + dark cable + station dots + yellow ▲ arrows)
+      // ---------------------------------------------------------------------
+      const visibleLifts = [];
+      for (const l of lifts) {
+        if (l.bb[2] < vMinX || l.bb[0] > vMaxX || l.bb[3] < vMinY || l.bb[1] > vMaxY) continue;
+        visibleLifts.push(l);
+      }
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = pisteW + 2.4;
+      ctx.beginPath();
+      for (const l of visibleLifts) {
+        const pts = l.p;
+        ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(1.8, pisteW * 0.9);
+      ctx.beginPath();
+      for (const l of visibleLifts) {
+        const pts = l.p;
+        ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(toX(pts[i][0]), toY(pts[i][1]));
+      }
+      ctx.stroke();
+
+      // Station dots & yellow uphill arrows
+      for (const l of visibleLifts) {
+        for (const pt of [l.p[0], l.p[l.p.length - 1]]) {
+          const sx = toX(pt[0]), sy = toY(pt[1]);
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#0f172a';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        const laSize = arrowSize * 1.15;
+        for (const ar of l.arrows) {
+          const sx = toX(ar.x), sy = toY(ar.y);
+          if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(ar.angle);
+          ctx.beginPath();
+          ctx.moveTo(laSize * 0.72, 0);
+          ctx.lineTo(-laSize * 0.55, -laSize * 0.55);
+          ctx.lineTo(-laSize * 0.22, 0);
+          ctx.lineTo(-laSize * 0.55, laSize * 0.55);
+          ctx.closePath();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.fillStyle = '#f59e0b';
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Helper for crisp rounded rectangles on Canvas
+      function fillRoundRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS 4: ZOOM-ADAPTIVE PISTE NAME PILLS (screen-space collision-free!)
+      // ---------------------------------------------------------------------
+      const placedBoxes = [];
+      if (showLabels && z >= -0.75) {
+        const pFont = Math.round(9.2 * zScale * 10) / 10;
+        ctx.font = `700 ${pFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (const p of namedPistes) {
+          if (z < 0.25 && p.tier !== 1) continue;
+          if (p.mx < vMinX || p.mx > vMaxX || p.my < vMinY || p.my > vMaxY) continue;
+          const sx = toX(p.mx), sy = toY(p.my);
+          const tw = ctx.measureText(p.n).width + 10;
+          const th = pFont + 6;
+          if (placedBoxes.some((b) => Math.abs(b.x - sx) < (b.w + tw) / 2 + 5 && Math.abs(b.y - sy) < (b.h + th) / 2 + 4)) {
+            continue;
+          }
+          placedBoxes.push({ x: sx, y: sy, w: tw, h: th });
+
+          fillRoundRect(sx - tw / 2, sy - th / 2, tw, th, 4);
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(p.n, sx, sy + 0.5);
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS 5: ZOOM-ADAPTIVE LIFT BADGES (clickable via hitLiftBoxes!)
+      // ---------------------------------------------------------------------
+      const lFont = Math.round(9.6 * zScale * 10) / 10;
+      const showLiftNames = showLabels && z >= -0.75;
+      const showLiftElev = showLabels && z >= 1.4;
+
+      for (const l of visibleLifts) {
+        if (!l.showLabel) continue;
+        const sx = toX(l.mx), sy = toY(l.my);
+        if (sx < -60 || sx > W + 60 || sy < -30 || sy > H + 30) continue;
+
+        const numStr = l.id || '▲';
+        ctx.font = `800 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        const numW = Math.max(18, ctx.measureText(numStr).width + 8);
+        const h = lFont + 7;
+
+        let totalW = numW;
+        let nameW = 0, elevW = 0;
+        const elevStr = showLiftElev ? `${l.z0}→${l.z1}m` : '';
+        if (showLiftNames) {
+          ctx.font = `700 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+          nameW = ctx.measureText(l.name).width + 9;
+          totalW += nameW;
+          if (elevStr) {
+            ctx.font = `600 ${lFont * 0.82}px -apple-system, BlinkMacSystemFont, sans-serif`;
+            elevW = ctx.measureText(elevStr).width + 6;
+            totalW += elevW;
+          }
+        }
+
+        const bx = sx - totalW / 2;
+        const by = sy - h / 2;
+
+        // Store screen hit box for instant tap detection
+        hitLiftBoxes.push({ lift: l, x1: bx + ox, y1: by + oy, x2: bx + totalW + ox, y2: by + h + oy });
+
+        // Crisp white pill + colored border
+        fillRoundRect(bx, by, totalW, h, showLiftNames ? 4 : h / 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.96)';
+        ctx.fill();
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Left colored number chip
+        fillRoundRect(bx, by, numW, h, showLiftNames ? 3 : h / 2);
+        ctx.fillStyle = l.color;
+        ctx.fill();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(numStr, bx + numW / 2, sy + 0.5);
+
+        if (showLiftNames) {
+          ctx.textAlign = 'left';
+          ctx.font = `700 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+          ctx.fillStyle = '#0f1c2e';
+          ctx.fillText(l.name, bx + numW + 4.5, sy + 0.5);
+          if (elevStr) {
+            ctx.font = `600 ${lFont * 0.82}px -apple-system, BlinkMacSystemFont, sans-serif`;
+            ctx.fillStyle = '#475569';
+            ctx.fillText(elevStr, bx + numW + nameW + 1, sy + 0.5);
+          }
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // PASS 6: PEAKS & VILLAGES
+      // ---------------------------------------------------------------------
+      const pkFont = Math.round(10.5 * zScale * 10) / 10;
+      ctx.font = `800 ${pkFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pk of peaks) {
+        if (pk.x < vMinX || pk.x > vMaxX || pk.y < vMinY || pk.y > vMaxY) continue;
+        const sx = toX(pk.x), sy = toY(pk.y);
+        const txt = `▲ ${pk.name} (${pk.alt} m)`;
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+        ctx.lineWidth = 3.5;
+        ctx.strokeText(txt, sx, sy - 8);
+        ctx.fillStyle = '#0F243E';
+        ctx.fillText(txt, sx, sy - 8);
+      }
+
+      const vFont = Math.round(11 * zScale * 10) / 10;
+      ctx.font = `800 ${vFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      for (const v of villages) {
+        if (v.x < vMinX || v.x > vMaxX || v.y < vMinY || v.y > vMaxY) continue;
+        const sx = toX(v.x), sy = toY(v.y);
+        const txt = `${v.name} • ${v.alt}`;
+        const tw = ctx.measureText(txt).width + 14;
+        const th = vFont + 8;
+        fillRoundRect(sx - tw / 2, sy - th / 2, tw, th, 5);
+        ctx.fillStyle = v.color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(txt, sx, sy + 0.5);
+      }
+    },
+  });
+
+  const skiLayer = new VectorSkiLayer().addTo(map);
+
+  // Instant tap hit-testing on the Canvas layer
+  map.on('click', (e) => {
+    searchResults.classList.add('hidden');
+    const lp = e.layerPoint;
+
+    // 1. Check lift badge hit boxes first
+    for (let i = hitLiftBoxes.length - 1; i >= 0; i--) {
+      const b = hitLiftBoxes[i];
+      if (lp.x >= b.x1 - 4 && lp.x <= b.x2 + 4 && lp.y >= b.y1 - 4 && lp.y <= b.y2 + 4) {
+        openLiftSheet(b.lift);
+        return;
+      }
     }
-    return null;
-  }
 
-  // Directional arrows layer: uphill yellow arrows ▲ at 28% and 72% of each lift (never hidden under midpoint label!)
-  const arrowLayer = L.layerGroup().addTo(map);
-  for (const l of lifts) {
-    const fracs = [0.28, 0.72];
-    for (const f of fracs) {
-      const sp = samplePolyline(l.p, f);
-      if (!sp || (f === 0.72 && sp.total < 55)) continue;
-      const icon = L.divIcon({
-        className: 'dir-arrow-wrap',
-        html: `<div class="lift-up-arrow" style="transform:translate(-50%,-50%) rotate(${sp.angleDeg.toFixed(1)}deg)"></div>`,
-        iconSize: [0, 0],
-      });
-      L.marker([sp.y, sp.x], { icon, interactive: false, zIndexOffset: 200 }).addTo(arrowLayer);
+    // 2. Check proximity to lift cables
+    const mx = e.latlng.lng, my = e.latlng.lat;
+    const tol = Math.max(8, 18 / Math.pow(2, map.getZoom()));
+    let bestL = null, bestLD = Infinity;
+    for (const l of lifts) {
+      if (mx < l.bb[0] - tol || mx > l.bb[2] + tol || my < l.bb[1] - tol || my > l.bb[3] + tol) continue;
+      for (let i = 1; i < l.p.length; i++) {
+        const d = pointToSegDist(mx, my, l.p[i - 1][0], l.p[i - 1][1], l.p[i][0], l.p[i][1]);
+        if (d < bestLD) { bestLD = d; bestL = l; }
+      }
     }
-  }
-
-  // Downhill filled arrows ▶ along EVERY piste (at 25% & 75%, or 20%/50%/80% on long pistes — never covered by midpoint pill!)
-  const pisteArrowLayer = L.layerGroup().addTo(map);
-  for (const p of pistes) {
-    if (p.l < 28) continue;
-    const color = DIFF_COLOR[p.d] || '#dc2626';
-    const fracs = p.l > 240 ? [0.20, 0.68, 0.88] : p.l > 95 ? [0.26, 0.74] : [0.35];
-    for (const f of fracs) {
-      const sp = samplePolyline(p.p, f);
-      if (!sp) continue;
-      const icon = L.divIcon({
-        className: 'dir-arrow-wrap',
-        html: `<div class="piste-down-arrow" style="--pc:${color};transform:translate(-50%,-50%) rotate(${sp.angleDeg.toFixed(1)}deg)"></div>`,
-        iconSize: [0, 0],
-      });
-      L.marker([sp.y, sp.x], { icon, interactive: false, zIndexOffset: 120 }).addTo(pisteArrowLayer);
+    if (bestL && bestLD <= tol * 0.85) {
+      openLiftSheet(bestL);
+      return;
     }
-  }
 
-  // =========================================================================
-  // 4. ZOOM-ADAPTIVE LABELS (PEAKS, VILLAGES, LIFTS, AND PISTES)
-  // =========================================================================
-  // Villages
-  for (const v of villages) {
-    const icon = L.divIcon({
-      className: 'lift-marker-wrap',
-      html: `<div class="village-pill" style="--vc:${v.color}">${v.name} <span class="v-alt">${v.alt}</span></div>`,
-      iconSize: [0, 0],
-    });
-    L.marker([v.y, v.x], { icon, interactive: false, zIndexOffset: 300 }).addTo(map);
-  }
-
-  // Peaks
-  for (const pk of peaks) {
-    const icon = L.divIcon({
-      className: 'lift-marker-wrap',
-      html: `<div class="peak-label">▲ ${pk.name} <span>${pk.alt} m</span></div>`,
-      iconSize: [0, 0],
-    });
-    L.marker([pk.y, pk.x], { icon, interactive: false, zIndexOffset: 250 }).addTo(map);
-  }
-
-  // Lift name badges (scale smoothly with zoom!)
-  const liftEntries = [];
-  for (const l of lifts) {
-    if (!l.name || l.name === 'magic_carpet' || l.name === 'platter' || l.name === 'drag_lift') continue;
-    const numHtml = l.id ? `<span class="lift-pill-num">${l.id}</span>` : `<span class="lift-pill-num">▲</span>`;
-    const elevHtml = `<span class="lift-pill-elev">${l.z0}→${l.z1}m</span>`;
-    const icon = L.divIcon({
-      className: 'lift-marker-wrap',
-      html: `<div class="lift-pill lift-pill-3d" style="--c:${l.color}">${numHtml}<span class="lift-pill-name">${l.name}</span>${elevHtml}</div>`,
-      iconSize: [0, 0],
-    });
-    const m = L.marker([l.my, l.mx], { icon, riseOnHover: true, zIndexOffset: 500 }).addTo(map);
-    m.on('click', () => openLiftSheet(l));
-    liftEntries.push({ lift: l, marker: m });
-  }
-
-  // Piste name badges (tier 1 = major long pistes visible at mid zoom, tier 2 = all named pistes at deep zoom)
-  const namedPistes = pistes.filter((p) => p.n && p.l >= 45).sort((a, b) => b.l - a.l);
-  const placedT1 = [];
-  const placedT2 = [];
-  for (const p of namedPistes) {
-    const mid = p.p[Math.floor(p.p.length / 2)];
-    const color = DIFF_COLOR[p.d] || '#dc2626';
-    const isT1 = p.l >= 115 && !placedT1.some((b) => Math.hypot(b.x - mid[0], b.y - mid[1]) < 85);
-    if (isT1) {
-      placedT1.push({ x: mid[0], y: mid[1] });
-    } else if (placedT2.some((b) => Math.hypot(b.x - mid[0], b.y - mid[1]) < 36)) {
-      continue;
-    }
-    placedT2.push({ x: mid[0], y: mid[1] });
-
-    const tierCls = isT1 ? 'piste-t1' : 'piste-t2';
-    const icon = L.divIcon({
-      className: 'lift-marker-wrap',
-      html: `<div class="piste-pill ${tierCls}" style="--pc:${color}">${p.n}</div>`,
-      iconSize: [0, 0],
-    });
-    const m = L.marker([mid[1], mid[0]], { icon, zIndexOffset: 150 }).addTo(map);
-    m.on('click', () => openPisteSheet(p));
-  }
-
-  // Dynamic zoom scaling handler!
-  function syncZoomScale() {
-    const z = map.getZoom();
-    const b = document.body;
-    b.classList.remove('zoom-low', 'zoom-mid', 'zoom-high', 'zoom-ultra');
-    if (z < -0.75) b.classList.add('zoom-low');
-    else if (z < 0.25) b.classList.add('zoom-mid');
-    else if (z < 1.5) b.classList.add('zoom-high');
-    else b.classList.add('zoom-ultra');
-
-    // Smooth font-scale multiplier from 0.72 (far out) to 1.38 (deep zoom!)
-    const scale = Math.max(0.72, Math.min(1.38, 0.92 + z * 0.16));
-    document.documentElement.style.setProperty('--zscale', scale.toFixed(3));
-  }
-  map.on('zoom zoomend', syncZoomScale);
-  syncZoomScale();
+    // 3. Check proximity to pistes
+    const hitP = findNearestPiste(mx, my, tol);
+    if (hitP) openPisteSheet(hitP.piste);
+  });
 
   // Toggle names button
   const btnLabels = document.getElementById('btn-labels');
-  let showLabels = true;
   btnLabels.addEventListener('click', () => {
     showLabels = !showLabels;
     btnLabels.classList.toggle('active', showLabels);
-    document.body.classList.toggle('labels-hidden', !showLabels);
+    skiLayer._draw();
   });
 
   // =========================================================================
-  // 5. BOTTOM SHEET FOR LIFTS & PISTES
+  // 4. BOTTOM SHEET FOR LIFTS & PISTES
   // =========================================================================
   const liftSheet = document.getElementById('lift-sheet');
   document.getElementById('sheet-close').addEventListener('click', () => liftSheet.classList.add('hidden'));
@@ -345,18 +621,16 @@
   }
 
   function openPisteSheet(p) {
-    const color = DIFF_COLOR[p.d] || '#dc2626';
     const numEl = document.getElementById('sheet-num');
     numEl.textContent = (p.n || 'P').slice(0, 4);
-    numEl.style.background = color;
+    numEl.style.background = p.color;
     document.getElementById('sheet-name').textContent = p.f || p.n || 'Piste de ski';
     document.getElementById('sheet-sector').textContent = 'Piste de descente Vialattea';
     document.getElementById('meta1-label').textContent = 'Difficulté';
     document.getElementById('sheet-type').textContent = DIFF_LABEL[p.d] || 'Moyenne';
     document.getElementById('meta2-label').textContent = 'Sens';
-    document.getElementById('sheet-hours').textContent = 'Descente (chevrons ›)';
-    const mid = p.p[Math.floor(p.p.length / 2)];
-    const nearL = findNearestLift(mid[0], mid[1]);
+    document.getElementById('sheet-hours').textContent = 'Descente (flèches ▶)';
+    const nearL = findNearestLift(p.mx, p.my);
     document.getElementById('meta3-label').textContent = 'Remontée proche';
     const stEl = document.getElementById('sheet-status');
     stEl.className = '';
@@ -367,7 +641,7 @@
   }
 
   // =========================================================================
-  // 6. SECTORS & SEARCH (LIFTS + PISTES)
+  // 5. SECTORS & SEARCH (LIFTS + PISTES)
   // =========================================================================
   const sectorChips = document.getElementById('sector-chips');
   for (const s of sectors) {
@@ -384,13 +658,13 @@
     sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
     btn.classList.add('active');
     const sec = sectors.find((s) => s.id === btn.dataset.sector);
-    if (!sec) map.flyToBounds(bounds, { duration: 0.6 });
-    else map.flyToBounds(sec.bounds, { duration: 0.6, padding: [24, 24] });
+    if (!sec) map.flyToBounds(bounds, { duration: 0.55 });
+    else map.flyToBounds(sec.bounds, { duration: 0.55, padding: [24, 24] });
   });
 
   document.getElementById('btn-reset').addEventListener('click', () => {
     sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.sector === 'all'));
-    map.flyToBounds(bounds, { duration: 0.6 });
+    map.flyToBounds(bounds, { duration: 0.55 });
   });
 
   const searchInput = document.getElementById('search-input');
@@ -404,7 +678,7 @@
     if (!clean) { searchResults.classList.add('hidden'); return; }
 
     const liftHits = lifts
-      .filter((l) => norm(l.name).includes(clean) || norm(l.id) === clean)
+      .filter((l) => l.showLabel && (norm(l.name).includes(clean) || norm(l.id) === clean))
       .slice(0, 7)
       .map((l) => ({ kind: 'lift', item: l }));
 
@@ -434,7 +708,7 @@
           }
           const p = h.item;
           return `<div class="search-item" data-idx="${idx}">
-            <span class="search-num" style="background:${DIFF_COLOR[p.d]}">${p.n.slice(0, 5)}</span>
+            <span class="search-num" style="background:${p.color}">${p.n.slice(0, 5)}</span>
             <div class="search-main"><div class="search-name">Piste ${p.f || p.n}</div>
             <div class="search-sub">${DIFF_LABEL[p.d]}</div></div></div>`;
         })
@@ -454,18 +728,16 @@
     searchResults.classList.add('hidden');
     searchInput.blur();
     if (hit.kind === 'lift') {
-      map.flyTo([hit.item.my, hit.item.mx], 1.25, { duration: 0.65 });
+      map.flyTo([hit.item.my, hit.item.mx], 1.25, { duration: 0.6 });
       openLiftSheet(hit.item);
     } else {
-      const mid = hit.item.p[Math.floor(hit.item.p.length / 2)];
-      map.flyTo([mid[1], mid[0]], 1.5, { duration: 0.65 });
+      map.flyTo([hit.item.my, hit.item.mx], 1.5, { duration: 0.6 });
       openPisteSheet(hit.item);
     }
   });
-  map.on('click', () => searchResults.classList.add('hidden'));
 
   // =========================================================================
-  // 7. REAL-TIME EXACT 3D GPS TRACKING (100% OFFLINE)
+  // 6. REAL-TIME EXACT 3D GPS TRACKING (100% OFFLINE)
   // =========================================================================
   const btnGps = document.getElementById('btn-gps');
   const gpsBanner = document.getElementById('gps-banner');
@@ -512,7 +784,7 @@
     showGpsBanner(`GPS ±${Math.round(accuracy)} m • ${pos.elev} m${pisteStr}`);
 
     if (followGps) {
-      map.flyTo([pos.y, pos.x], Math.max(map.getZoom(), 1.25), { duration: 0.65 });
+      map.flyTo([pos.y, pos.x], Math.max(map.getZoom(), 1.25), { duration: 0.6 });
       followGps = false;
     }
   }
@@ -543,9 +815,9 @@
   const toast = document.getElementById('toast');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('./sw.js').then(() => {
-      toast.textContent = 'Relief 3D prêt hors-ligne ✓';
+      toast.textContent = 'Relief 3D (60fps) prêt hors-ligne ✓';
       toast.classList.remove('hidden');
-      setTimeout(() => toast.classList.add('hidden'), 3000);
+      setTimeout(() => toast.classList.add('hidden'), 2800);
     }).catch(() => {});
   }
 })();
