@@ -582,19 +582,25 @@ html, body {
 }
 
 .piste-down-arrow {
-  width: 7px;
-  height: 7px;
-  border-top: 2px solid var(--pc);
-  border-right: 2px solid var(--pc);
-  filter: drop-shadow(0 0 1.5px #ffffff);
-  opacity: 0.92;
+  width: 0;
+  height: 0;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 9px solid var(--pc);
+  filter: drop-shadow(0 0 1.6px #ffffff) drop-shadow(0 0 1px #ffffff);
+  opacity: 0.96;
 }
 
 .page-3d.zoom-low .piste-down-arrow {
-  display: none;
+  opacity: 0.65;
+  border-top-width: 3.5px;
+  border-bottom-width: 3.5px;
+  border-left-width: 7px;
 }
 
 .village-pill {
+  display: inline-block;
+  width: max-content;
   background: var(--vc);
   color: #ffffff;
   font-weight: 800;
@@ -614,6 +620,8 @@ html, body {
 }
 
 .peak-label {
+  display: inline-block;
+  width: max-content;
   color: #0F243E;
   font-weight: 800;
   font-size: calc(10px * var(--zscale));
@@ -659,14 +667,16 @@ html, body {
 
 /* Zoom-responsive piste pills */
 .piste-pill {
+  display: inline-block;
+  width: max-content;
   background: var(--pc);
   color: #ffffff;
   font-weight: 800;
   font-size: calc(8.8px * var(--zscale));
-  padding: 1.5px 5px;
+  padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   white-space: nowrap;
   transform: translate(-50%, -50%);
   cursor: pointer;

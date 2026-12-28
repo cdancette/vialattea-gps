@@ -149,37 +149,66 @@
     }
   }
 
-  // Directional arrows layer (downhill chevrons › on pistes + uphill yellow arrows ▲ on lifts)
-  const arrowLayer = L.layerGroup().addTo(map);
-  for (const l of lifts) {
-    const mid = Math.floor(l.p.length / 2);
-    const a = l.p[Math.max(0, mid - 1)];
-    const b = l.p[Math.min(l.p.length - 1, mid)];
-    // Note: in screen coords, Y goes down, while Leaflet Y goes up -> invert dy for CSS rotate!
-    const angleDeg = (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI;
-    const icon = L.divIcon({
-      className: 'dir-arrow-wrap',
-      html: `<div class="lift-up-arrow" style="transform:translate(-50%,-50%) rotate(${angleDeg.toFixed(1)}deg)"></div>`,
-      iconSize: [0, 0],
-    });
-    L.marker([(a[1] + b[1]) / 2, (a[0] + b[0]) / 2], { icon, interactive: false }).addTo(arrowLayer);
+  // Helper to sample a point + tangent angle at fraction frac (0..1) along polyline pts
+  function samplePolyline(pts, frac) {
+    let total = 0;
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({ a: pts[i - 1], b: pts[i], dx, dy, len });
+      total += len;
+    }
+    if (total < 1) return null;
+    const target = total * frac;
+    let acc = 0;
+    for (const s of segs) {
+      if (acc + s.len >= target || s === segs[segs.length - 1]) {
+        const t = s.len > 0 ? Math.max(0, Math.min(1, (target - acc) / s.len)) : 0;
+        return {
+          x: s.a[0] + s.dx * t,
+          y: s.a[1] + s.dy * t,
+          angleDeg: (Math.atan2(-s.dy, s.dx) * 180) / Math.PI,
+          total,
+        };
+      }
+      acc += s.len;
+    }
+    return null;
   }
 
-  // Downhill chevrons on major pistes (visible at medium/deep zoom)
+  // Directional arrows layer: uphill yellow arrows ▲ at 28% and 72% of each lift (never hidden under midpoint label!)
+  const arrowLayer = L.layerGroup().addTo(map);
+  for (const l of lifts) {
+    const fracs = [0.28, 0.72];
+    for (const f of fracs) {
+      const sp = samplePolyline(l.p, f);
+      if (!sp || (f === 0.72 && sp.total < 55)) continue;
+      const icon = L.divIcon({
+        className: 'dir-arrow-wrap',
+        html: `<div class="lift-up-arrow" style="transform:translate(-50%,-50%) rotate(${sp.angleDeg.toFixed(1)}deg)"></div>`,
+        iconSize: [0, 0],
+      });
+      L.marker([sp.y, sp.x], { icon, interactive: false, zIndexOffset: 200 }).addTo(arrowLayer);
+    }
+  }
+
+  // Downhill filled arrows ▶ along EVERY piste (at 25% & 75%, or 20%/50%/80% on long pistes — never covered by midpoint pill!)
   const pisteArrowLayer = L.layerGroup().addTo(map);
   for (const p of pistes) {
-    if (p.l < 70) continue;
-    const mid = Math.floor(p.p.length / 2);
-    const a = p.p[Math.max(0, mid - 1)];
-    const b = p.p[Math.min(p.p.length - 1, mid)];
-    const angleDeg = (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI - 45;
+    if (p.l < 28) continue;
     const color = DIFF_COLOR[p.d] || '#dc2626';
-    const icon = L.divIcon({
-      className: 'dir-arrow-wrap',
-      html: `<div class="piste-down-arrow" style="--pc:${color};transform:translate(-50%,-50%) rotate(${angleDeg.toFixed(1)}deg)"></div>`,
-      iconSize: [0, 0],
-    });
-    L.marker([(a[1] + b[1]) / 2, (a[0] + b[0]) / 2], { icon, interactive: false }).addTo(pisteArrowLayer);
+    const fracs = p.l > 240 ? [0.20, 0.68, 0.88] : p.l > 95 ? [0.26, 0.74] : [0.35];
+    for (const f of fracs) {
+      const sp = samplePolyline(p.p, f);
+      if (!sp) continue;
+      const icon = L.divIcon({
+        className: 'dir-arrow-wrap',
+        html: `<div class="piste-down-arrow" style="--pc:${color};transform:translate(-50%,-50%) rotate(${sp.angleDeg.toFixed(1)}deg)"></div>`,
+        iconSize: [0, 0],
+      });
+      L.marker([sp.y, sp.x], { icon, interactive: false, zIndexOffset: 120 }).addTo(pisteArrowLayer);
+    }
   }
 
   // =========================================================================
