@@ -176,7 +176,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v17 • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v18 • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -959,10 +959,12 @@
   // 6. REAL-TIME EXACT 3D GPS TRACKING (100% OFFLINE)
   // =========================================================================
   const btnGps = document.getElementById('btn-gps');
+  const btnShare = document.getElementById('btn-share');
   const gpsBanner = document.getElementById('gps-banner');
   const gpsBannerText = document.getElementById('gps-banner-text');
 
   let watchId = null, gpsMarker = null, gpsCircle = null, followGps = false;
+  let lastGps = null; // { lat, lon, elev, place }
   const gpsIcon = L.divIcon({
     className: 'gps-beacon-wrap',
     html: '<div class="gps-beacon"><div class="gps-pulse"></div><div class="gps-core"></div></div>',
@@ -974,6 +976,13 @@
     gpsBanner.className = `gps-banner ${mode}`;
     gpsBannerText.textContent = text;
     gpsBanner.classList.remove('hidden');
+  }
+
+  function showToastMsg(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    setTimeout(() => t.classList.add('hidden'), 2800);
   }
 
   function updateGps(lat, lon, accuracy = 12, alt = null) {
@@ -999,14 +1008,61 @@
 
     const nearP = findNearestPiste(pos.x, pos.y);
     const nearL = findNearestLift(pos.x, pos.y);
-    const pisteStr = nearP ? ` • Sur piste ${nearP.piste.n}` : nearL ? ` • Près de ${nearL.name}` : '';
-    showGpsBanner(`GPS ±${Math.round(accuracy)} m • ${pos.elev} m${pisteStr}`);
+    const place = nearP ? `Sur piste ${nearP.piste.n}` : nearL ? `Près de ${nearL.name}` : 'Vialattea';
+    lastGps = { lat, lon, elev: pos.elev, place };
+    btnShare.classList.remove('hidden');
+    showGpsBanner(`GPS ±${Math.round(accuracy)} m • ${pos.elev} m • ${place}`);
 
     if (followGps) {
       map.flyTo([pos.y, pos.x], Math.max(map.getZoom(), 1.25), { duration: 0.6 });
       followGps = false;
     }
   }
+
+  btnShare.addEventListener('click', async () => {
+    if (!lastGps) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const url = `${location.origin}${location.pathname}?pin=${lastGps.lat.toFixed(5)},${lastGps.lon.toFixed(5)}&t=${hh}:${mm}`;
+    const text = `Ma position sur la Vialattea (${lastGps.elev} m • ${lastGps.place}, ${hh}:${mm})`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Position Vialattea', text, url }); return; } catch (_) {}
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToastMsg('Lien de position copié ✓');
+    } catch (_) {
+      prompt('Copie ce lien :', url);
+    }
+  });
+
+  // Display shared friend pin if opened with ?pin=lat,lon&t=HH:MM
+  (() => {
+    const params = new URLSearchParams(location.search);
+    const pin = params.get('pin');
+    if (!pin) return;
+    const parts = pin.split(',').map(Number);
+    if (parts.length !== 2 || parts.some(Number.isNaN)) return;
+    const [lat, lon] = parts;
+    const timeStr = params.get('t') || '';
+    const nameStr = params.get('name') || 'Position partagée';
+    const pos = gpsTo3DMap(lat, lon);
+    if (!pos.inside) return;
+
+    const label = timeStr ? `📍 ${nameStr} (${timeStr})` : `📍 ${nameStr}`;
+    const pinIcon = L.divIcon({
+      className: 'shared-pin-wrap',
+      html: `<div class="shared-pin"><span class="shared-pin-badge">${label}</span><span class="shared-pin-dot"></span></div>`,
+      iconSize: [0, 0],
+    });
+    L.marker([pos.y, pos.x], { icon: pinIcon, zIndexOffset: 1900 }).addTo(map);
+    const nearP = findNearestPiste(pos.x, pos.y);
+    const nearL = findNearestLift(pos.x, pos.y);
+    const where = nearP ? ` • Sur piste ${nearP.piste.n}` : nearL ? ` • Près de ${nearL.name}` : '';
+    showGpsBanner(`${label} • ${pos.elev} m${where}`, 'demo');
+    setTimeout(() => map.flyTo([pos.y, pos.x], 1.5, { duration: 0.7 }), 200);
+  })();
 
   btnGps.addEventListener('click', () => {
     if (!('geolocation' in navigator)) {

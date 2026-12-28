@@ -55,7 +55,7 @@
     attributionControl: true,
   });
 
-  map.attributionControl.setPrefix('Vialattea 2D v16 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea 2D v18 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-map-2026.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -368,6 +368,7 @@
   // 6. REAL-TIME GPS TRACKING
   // =========================================================================
   const btnGps = document.getElementById('btn-gps');
+  const btnShare = document.getElementById('btn-share');
   const gpsBanner = document.getElementById('gps-banner');
   const gpsBannerText = document.getElementById('gps-banner-text');
 
@@ -375,6 +376,7 @@
   let gpsMarker = null;
   let gpsAccuracyCircle = null;
   let followGps = false;
+  let lastGps = null;
 
   const gpsIcon = L.divIcon({
     className: 'gps-beacon-wrap',
@@ -414,14 +416,60 @@
 
     const nearest = findNearestLift(proj.x, proj.y);
     const altStr = altitude != null ? ` • ${Math.round(altitude)} m` : '';
-    const nearStr = nearest ? ` • Près de [${nearest.id}] ${nearest.name}` : '';
-    showGpsBanner(`GPS ±${Math.round(accuracyMeters)} m${altStr}${nearStr}`);
+    const place = nearest ? `Près de [${nearest.id}] ${nearest.name}` : 'Vialattea';
+    lastGps = { lat, lon, altStr, place };
+    btnShare.classList.remove('hidden');
+    showGpsBanner(`GPS ±${Math.round(accuracyMeters)} m${altStr} • ${place}`);
 
     if (followGps) {
       map.flyTo([proj.y, proj.x], Math.max(map.getZoom(), 0.5), { duration: 0.6 });
       followGps = false;
     }
   }
+
+  btnShare.addEventListener('click', async () => {
+    if (!lastGps) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const url = `${location.origin}${location.pathname}?pin=${lastGps.lat.toFixed(5)},${lastGps.lon.toFixed(5)}&t=${hh}:${mm}`;
+    const text = `Ma position sur la Vialattea (${lastGps.place}${lastGps.altStr}, ${hh}:${mm})`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Position Vialattea', text, url }); return; } catch (_) {}
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Lien de position copié ✓');
+    } catch (_) {
+      prompt('Copie ce lien :', url);
+    }
+  });
+
+  // Display shared friend pin if opened with ?pin=lat,lon&t=HH:MM
+  (() => {
+    const params = new URLSearchParams(location.search);
+    const pin = params.get('pin');
+    if (!pin) return;
+    const parts = pin.split(',').map(Number);
+    if (parts.length !== 2 || parts.some(Number.isNaN)) return;
+    const [lat, lon] = parts;
+    const timeStr = params.get('t') || '';
+    const nameStr = params.get('name') || 'Position partagée';
+    const proj = gpsToMap(lat, lon);
+    if (!proj.inside) return;
+
+    const label = timeStr ? `📍 ${nameStr} (${timeStr})` : `📍 ${nameStr}`;
+    const pinIcon = L.divIcon({
+      className: 'shared-pin-wrap',
+      html: `<div class="shared-pin"><span class="shared-pin-badge">${label}</span><span class="shared-pin-dot"></span></div>`,
+      iconSize: [0, 0],
+    });
+    L.marker([proj.y, proj.x], { icon: pinIcon, zIndexOffset: 1900 }).addTo(map);
+    const nearest = findNearestLift(proj.x, proj.y);
+    const where = nearest ? ` • Près de [${nearest.id}] ${nearest.name}` : '';
+    showGpsBanner(`${label}${where}`, 'demo');
+    setTimeout(() => map.flyTo([proj.y, proj.x], 0.75, { duration: 0.7 }), 200);
+  })();
 
   btnGps.addEventListener('click', () => {
     if (!('geolocation' in navigator)) {

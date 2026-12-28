@@ -1,13 +1,12 @@
-const CACHE_NAME = 'vialattea-gps-2026-v17';
+const CACHE_NAME = 'vialattea-gps-2026-v18';
 const ASSETS = [
   './',
   './index.html',
   './relief3d.html',
-  './style.css?v=16',
-  './style.css?v=13',
+  './style.css?v=18',
   './style.css',
-  './app.js?v=16',
-  './relief3d.js?v=17',
+  './app.js?v=18',
+  './relief3d.js?v=18',
   './data.js',
   './data_3d.js?v=15',
   './manifest.webmanifest',
