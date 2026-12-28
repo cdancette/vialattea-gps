@@ -306,7 +306,6 @@
       showGpsBanner('GPS non disponible sur ce navigateur', 'error');
       return;
     }
-    stopDemo();
     followGps = true;
     btnGps.classList.add('tracking');
     showGpsBanner('Acquisition du signal GPS…');
@@ -340,48 +339,6 @@
 
   btnGps.addEventListener('click', () => {
     startRealGps();
-  });
-
-  // Demo mode UI
-  const btnDemo = document.getElementById('btn-demo');
-  const demoPanel = document.getElementById('demo-panel');
-  const demoList = document.getElementById('demo-list');
-  const demoStop = document.getElementById('demo-stop');
-
-  function stopDemo() {
-    isDemo = false;
-    btnDemo.classList.remove('active');
-    demoStop.classList.add('hidden');
-  }
-
-  demoSpots.forEach((spot) => {
-    const b = document.createElement('button');
-    b.className = 'demo-spot-btn';
-    b.textContent = `📍 ${spot.name}`;
-    b.addEventListener('click', () => {
-      if (watchId !== null) {
-        navigator.geolocation.clearWatch(watchId);
-        watchId = null;
-        btnGps.classList.remove('tracking');
-      }
-      isDemo = true;
-      followGps = true;
-      btnDemo.classList.add('active');
-      demoStop.classList.remove('hidden');
-      demoPanel.classList.add('hidden');
-      updateGpsPosition(spot.lat, spot.lon, 12, null, spot.name);
-    });
-    demoList.appendChild(b);
-  });
-
-  btnDemo.addEventListener('click', () => demoPanel.classList.toggle('hidden'));
-  document.getElementById('demo-close').addEventListener('click', () => demoPanel.classList.add('hidden'));
-  demoStop.addEventListener('click', () => {
-    stopDemo();
-    if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
-    if (gpsAccuracyCircle) { map.removeLayer(gpsAccuracyCircle); gpsAccuracyCircle = null; }
-    gpsBanner.classList.add('hidden');
-    demoPanel.classList.add('hidden');
   });
 
   // =========================================================================

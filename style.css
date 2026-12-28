@@ -548,3 +548,141 @@ html, body {
   font-size: 9px !important;
   background: rgba(255, 255, 255, 0.65) !important;
 }
+
+/* Navigation link button (Plan 2D <-> Relief 3D) */
+.nav-link-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* =========================================================================
+   RELIEF 3D PAGE: ZOOM-ADAPTIVE LABELS, DIRECTIONAL ARROWS, VILLAGES & PEAKS
+   ========================================================================= */
+:root {
+  --zscale: 1;
+}
+
+.dir-arrow-wrap {
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+
+.lift-up-arrow {
+  width: 0;
+  height: 0;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 9px solid #f59e0b;
+  filter: drop-shadow(0 0 1.4px #0f172a);
+}
+
+.piste-down-arrow {
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid var(--pc);
+  border-right: 2px solid var(--pc);
+  filter: drop-shadow(0 0 1.5px #ffffff);
+  opacity: 0.92;
+}
+
+.page-3d.zoom-low .piste-down-arrow {
+  display: none;
+}
+
+.village-pill {
+  background: var(--vc);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: calc(11px * var(--zscale));
+  padding: 2.5px 7px;
+  border-radius: 5px;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.village-pill .v-alt {
+  font-weight: 600;
+  opacity: 0.9;
+  font-size: 0.85em;
+}
+
+.peak-label {
+  color: #0F243E;
+  font-weight: 800;
+  font-size: calc(10px * var(--zscale));
+  white-space: nowrap;
+  transform: translate(-50%, -115%);
+  text-shadow: 0 0 4px #ffffff, 0 0 4px #ffffff, 0 0 2px #ffffff;
+}
+
+.peak-label span {
+  font-weight: 600;
+  color: #334155;
+}
+
+/* Zoom-responsive lift pills on 3D page */
+.page-3d .lift-pill-3d {
+  font-size: calc(9.5px * var(--zscale));
+}
+
+.page-3d .lift-pill-elev {
+  display: none;
+  font-size: 0.82em;
+  font-weight: 600;
+  color: #475569;
+  padding-right: 5px;
+}
+
+.page-3d.zoom-low .lift-pill-3d .lift-pill-name {
+  display: none;
+}
+
+.page-3d.zoom-low .lift-pill-3d {
+  border-radius: 999px;
+  font-size: 8.5px;
+}
+
+.page-3d.zoom-low .lift-pill-3d .lift-pill-num {
+  border-radius: 999px;
+}
+
+.page-3d.zoom-ultra .lift-pill-elev {
+  display: inline;
+}
+
+/* Zoom-responsive piste pills */
+.piste-pill {
+  background: var(--pc);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: calc(8.8px * var(--zscale));
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.page-3d.zoom-low .piste-pill {
+  display: none;
+}
+
+.page-3d.zoom-mid .piste-t2 {
+  display: none;
+}
+
+.page-3d.labels-hidden .piste-pill,
+.page-3d.labels-hidden .lift-pill-name,
+.page-3d.labels-hidden .lift-pill-elev {
+  display: none !important;
+}
+

@@ -32,9 +32,9 @@
       <button id="btn-labels" class="pill-btn active" title="Afficher/Masquer les noms des remontées">
         <span>Noms</span>
       </button>
-      <button id="btn-demo" class="pill-btn" title="Tester le GPS (mode démo)">
-        <span>Démo</span>
-      </button>
+      <a href="./relief3d.html" class="pill-btn nav-link-btn" title="Ouvrir la vue Relief 3D (GPS exact)">
+        <span>Relief 3D</span>
+      </a>
     </div>
 
     <div id="search-results" class="search-results hidden"></div>
@@ -48,17 +48,6 @@
   <div id="gps-banner" class="gps-banner hidden">
     <span class="gps-dot-mini"></span>
     <span id="gps-banner-text">Recherche du signal GPS…</span>
-  </div>
-
-  <!-- Demo GPS picker panel -->
-  <div id="demo-panel" class="demo-panel hidden">
-    <div class="demo-header">
-      <strong>Tester la localisation GPS</strong>
-      <button id="demo-close" class="icon-btn">✕</button>
-    </div>
-    <p class="demo-sub">Simule une position GPS réelle sur la Vialattea (modèle TPS 57 points OSM) :</p>
-    <div id="demo-list" class="demo-list"></div>
-    <button id="demo-stop" class="demo-stop-btn hidden">Arrêter la simulation</button>
   </div>
 
   <!-- Floating action buttons (bottom right) -->

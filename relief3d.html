@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F243E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Vialattea Relief 3D — GPS Exact 2026/2027</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="stylesheet" href="./vendor/leaflet.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="page-3d zoom-low">
+  <div id="map"></div>
+
+  <!-- Top floating search & nav bar -->
+  <header class="top-bar">
+    <div class="search-row">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Rechercher remontée ou piste (ex: 72, Colò, Fraiteve…)"
+          autocomplete="off"
+        />
+        <button id="search-clear" class="icon-btn hidden" aria-label="Effacer">✕</button>
+      </div>
+      <button id="btn-labels" class="pill-btn active" title="Afficher/Masquer les noms">
+        <span>Noms</span>
+      </button>
+      <a href="./index.html" class="pill-btn nav-link-btn" title="Revenir au plan illustré">
+        <span>Plan 2D</span>
+      </a>
+    </div>
+
+    <div id="search-results" class="search-results hidden"></div>
+
+    <div class="sector-chips" id="sector-chips">
+      <button class="chip active" data-sector="all">Tout</button>
+    </div>
+  </header>
+
+  <!-- Live GPS status banner -->
+  <div id="gps-banner" class="gps-banner hidden">
+    <span class="gps-dot-mini"></span>
+    <span id="gps-banner-text">Recherche du signal GPS…</span>
+  </div>
+
+  <!-- Floating action buttons (bottom right) -->
+  <div class="fab-stack">
+    <button id="btn-gps" class="fab fab-primary" aria-label="Me localiser par GPS" title="Activer le GPS et recentrer">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"></circle>
+        <line x1="12" y1="2" x2="12" y2="5"></line>
+        <line x1="12" y1="19" x2="12" y2="22"></line>
+        <line x1="2" y1="12" x2="5" y2="12"></line>
+        <line x1="19" y1="12" x2="22" y2="12"></line>
+      </svg>
+    </button>
+    <button id="btn-reset" class="fab" aria-label="Vue complète" title="Vue globale complète">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9V5a2 2 0 0 1 2-2h4M21 9V5a2 2 0 0 0-2-2h-4M3 15v4a2 2 0 0 0 2 2h4M21 15v4a2 2 0 0 1-2 2h-4"></path>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Bottom sheet for lift or piste details -->
+  <aside id="lift-sheet" class="lift-sheet hidden" aria-live="polite">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <div class="sheet-title-wrap">
+        <span id="sheet-num" class="sheet-num">35</span>
+        <div>
+          <h2 id="sheet-name">SESTRIERE-FRAITEVE</h2>
+          <p id="sheet-sector" class="sheet-sector">SESTRIERE & PRAGELATO</p>
+        </div>
+      </div>
+      <button id="sheet-close" class="icon-btn" aria-label="Fermer">✕</button>
+    </div>
+    <div class="sheet-meta">
+      <div class="meta-card">
+        <span class="meta-label" id="meta1-label">Type</span>
+        <strong id="sheet-type">Télécabine 8 pl.</strong>
+      </div>
+      <div class="meta-card">
+        <span class="meta-label" id="meta2-label">Altitude</span>
+        <strong id="sheet-hours">2035 m → 2701 m</strong>
+      </div>
+      <div class="meta-card">
+        <span class="meta-label" id="meta3-label">Statut actuel</span>
+        <strong id="sheet-status">Ouvert</strong>
+      </div>
+      <div class="meta-card">
+        <span class="meta-label" id="meta4-label">Accès piétons</span>
+        <strong id="sheet-ped">Oui (P)</strong>
+      </div>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./vendor/leaflet.js"></script>
+  <script src="./data_3d.js"></script>
+  <script src="./relief3d.js"></script>
+</body>
+</html>
