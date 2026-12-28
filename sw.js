@@ -3,9 +3,10 @@ const ASSETS = [
   './',
   './index.html',
   './relief3d.html',
+  './style.css?v=3',
   './style.css',
   './app.js',
-  './relief3d.js',
+  './relief3d.js?v=3',
   './data.js',
   './data_3d.js',
   './manifest.webmanifest',
@@ -32,7 +33,25 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  const isImage = url.pathname.endsWith('.jpg') || url.pathname.endsWith('.png');
+  if (isImage) {
+    // Cache-first for heavy map images (instant load + offline)
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request))
+    );
+    return;
+  }
+  // Network-first for HTML/CSS/JS so updates appear immediately online, with full offline fallback!
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

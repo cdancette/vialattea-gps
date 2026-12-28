@@ -81,7 +81,7 @@
     preferCanvas: true,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D • DEM 30m + OSM • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v3 • DEM 30m + OSM • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -237,7 +237,7 @@
   // Lift name badges (scale smoothly with zoom!)
   const liftEntries = [];
   for (const l of lifts) {
-    if (!l.name) continue;
+    if (!l.name || l.name === 'magic_carpet' || l.name === 'platter' || l.name === 'drag_lift') continue;
     const numHtml = l.id ? `<span class="lift-pill-num">${l.id}</span>` : `<span class="lift-pill-num">▲</span>`;
     const elevHtml = `<span class="lift-pill-elev">${l.z0}→${l.z1}m</span>`;
     const icon = L.divIcon({
