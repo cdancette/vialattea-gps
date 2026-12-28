@@ -93,7 +93,7 @@
     p.my = mid[1];
   }
 
-  const namedPistes = pistes.filter((p) => p.n && p.l >= 40).sort((a, b) => b.l - a.l);
+  const namedPistes = pistes.filter((p) => p.n && p.l >= 22).sort((a, b) => b.l - a.l);
   const t1Placed = [];
   for (const p of namedPistes) {
     const isT1 = p.l >= 110 && !t1Placed.some((b) => Math.hypot(b.mx - p.mx, b.my - p.my) < 85);
@@ -155,7 +155,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v6 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v7 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -427,16 +427,16 @@
       // PASS 4: ZOOM-ADAPTIVE PISTE NAME PILLS (anchored on visible screen path!)
       // ---------------------------------------------------------------------
       const placedBoxes = [];
-      if (showLabels && z >= -0.75) {
+      if (showLabels && z >= -1.1) {
         const pFont = Math.round(9.2 * zScale * 10) / 10;
         ctx.font = `700 ${pFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         for (const p of namedPistes) {
-          if (z < 0.25 && p.tier !== 1) continue;
+          if (z < -0.55 && p.tier !== 1) continue;
           if (p.bb[2] < vMinX || p.bb[0] > vMaxX || p.bb[3] < vMinY || p.bb[1] > vMaxY) continue;
-          const anchors = z >= 0.75 ? getVisibleAnchors(p.p, 340) : [[toX(p.mx), toY(p.my)]];
+          const anchors = z >= 0.25 ? getVisibleAnchors(p.p, 300) : [[toX(p.mx), toY(p.my)]];
           const tw = ctx.measureText(p.n).width + 10;
           const th = pFont + 6;
 
