@@ -88,9 +88,9 @@
         if (sp) p.arrows.push(sp);
       }
     }
-    const mid = p.p[Math.floor(p.p.length / 2)];
-    p.mx = mid[0];
-    p.my = mid[1];
+    const mid = samplePolyline(p.p, 0.5) || { x: p.p[0][0], y: p.p[0][1] };
+    p.mx = mid.x;
+    p.my = mid.y;
   }
 
   const namedPistes = pistes.filter((p) => p.n && p.l >= 22).sort((a, b) => b.l - a.l);
@@ -110,6 +110,8 @@
     }
     l.bb = [minX, minY, maxX, maxY];
     l.showLabel = Boolean(l.name && !SKIP_LIFT_NAMES.has(l.name));
+    const lMid = samplePolyline(l.p, 0.5);
+    if (lMid) { l.mx = lMid.x; l.my = lMid.y; }
     l.arrows = [];
     for (const f of [0.28, 0.72]) {
       const sp = samplePolyline(l.p, f);
@@ -174,7 +176,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v15 • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v17 • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -469,7 +471,7 @@
         ctx.closePath();
       }
 
-      // Helper: find visible anchor point(s) along a polyline strictly inside the current screen!
+      // Helper: find true arc-length midpoint(s) strictly along the visible screen portion of a polyline!
       function getVisibleAnchors(pts, repeatPx = 0) {
         const vis = [];
         for (let i = 0; i < pts.length; i++) {
@@ -480,13 +482,31 @@
         }
         if (vis.length === 0) return [];
         if (vis.length === 1) return [vis[0]];
+        const segs = [];
         let vLen = 0;
-        for (let i = 1; i < vis.length; i++) vLen += Math.hypot(vis[i][0] - vis[i - 1][0], vis[i][1] - vis[i - 1][1]);
-        if (vLen < 28) return [];
-        if (repeatPx > 0 && vLen > repeatPx * 1.6) {
-          return [vis[Math.floor(vis.length * 0.25)], vis[Math.floor(vis.length * 0.75)]];
+        for (let i = 1; i < vis.length; i++) {
+          const dx = vis[i][0] - vis[i - 1][0], dy = vis[i][1] - vis[i - 1][1];
+          const len = Math.hypot(dx, dy);
+          segs.push({ a: vis[i - 1], dx, dy, len });
+          vLen += len;
         }
-        return [vis[Math.floor(vis.length * 0.5)]];
+        if (vLen < 28) return [];
+        const atFrac = (frac) => {
+          const target = vLen * frac;
+          let acc = 0;
+          for (const s of segs) {
+            if (acc + s.len >= target || s === segs[segs.length - 1]) {
+              const t = s.len > 0 ? Math.max(0, Math.min(1, (target - acc) / s.len)) : 0;
+              return [s.a[0] + s.dx * t, s.a[1] + s.dy * t];
+            }
+            acc += s.len;
+          }
+          return vis[0];
+        };
+        if (repeatPx > 0 && vLen > repeatPx * 1.6) {
+          return [atFrac(0.25), atFrac(0.75)];
+        }
+        return [atFrac(0.5)];
       }
 
       // ---------------------------------------------------------------------
