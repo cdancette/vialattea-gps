@@ -156,7 +156,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v9 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v10 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
