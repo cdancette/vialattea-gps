@@ -174,7 +174,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v13 • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v14 • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg?v=9', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -1010,13 +1010,18 @@
     );
   });
 
-  // Service worker registration for 100% offline use
+  // Service worker registration (bypass HTTP cache for sw.js + auto-reload when a new version activates)
   const toast = document.getElementById('toast');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('./sw.js').then(() => {
-      toast.textContent = 'Relief 3D (60fps) prêt hors-ligne ✓';
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!reloaded) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      reg.update();
+      toast.textContent = 'Relief 3D prêt hors-ligne ✓';
       toast.classList.remove('hidden');
-      setTimeout(() => toast.classList.add('hidden'), 2800);
+      setTimeout(() => toast.classList.add('hidden'), 2600);
     }).catch(() => {});
   }
 })();

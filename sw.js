@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vialattea-gps-2026-v13';
+const CACHE_NAME = 'vialattea-gps-2026-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,7 @@ const ASSETS = [
   './style.css?v=13',
   './style.css',
   './app.js',
-  './relief3d.js?v=13',
+  './relief3d.js?v=14',
   './data.js',
   './data_3d.js?v=11',
   './manifest.webmanifest',
@@ -42,9 +42,9 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  // Network-first for HTML/CSS/JS so updates appear immediately online, with full offline fallback!
+  // Network-first with HTTP cache revalidation so PWA updates appear immediately when online, with full offline fallback!
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
