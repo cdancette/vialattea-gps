@@ -154,7 +154,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v4 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v5 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -174,6 +174,7 @@
       m.getPanes().overlayPane.appendChild(c);
 
       m.on('moveend zoomend resize viewreset', this._reset, this);
+      m.on('zoom', this._onZoom, this);
       if (m.options.zoomAnimation && L.Browser.any3d) {
         m.on('zoomanim', this._animateZoom, this);
       }
@@ -183,14 +184,24 @@
     onRemove(m) {
       L.DomUtil.remove(this._canvas);
       m.off('moveend zoomend resize viewreset', this._reset, this);
+      m.off('zoom', this._onZoom, this);
       m.off('zoomanim', this._animateZoom, this);
     },
 
-    _animateZoom(e) {
+    _updateTransform(center, zoom) {
+      if (!this._nw) return;
       const m = this._map;
-      const scale = m.getZoomScale(e.zoom);
-      const offset = m._latLngBoundsToNewLayerBounds(this._bounds, e.zoom, e.center).min;
+      const scale = m.getZoomScale(zoom, this._zoom);
+      const offset = m._latLngToNewLayerPoint(this._nw, zoom, center);
       L.DomUtil.setTransform(this._canvas, offset, scale);
+    },
+
+    _onZoom() {
+      this._updateTransform(this._map.getCenter(), this._map.getZoom());
+    },
+
+    _animateZoom(e) {
+      this._updateTransform(e.center, e.zoom);
     },
 
     _reset() {
@@ -200,10 +211,8 @@
       const topLeft = m.containerPointToLayerPoint([-pad, -pad]);
       const w = size.x + pad * 2;
       const h = size.y + pad * 2;
-      this._bounds = L.latLngBounds(
-        m.layerPointToLatLng(topLeft),
-        m.layerPointToLatLng(topLeft.add([w, h]))
-      );
+      this._nw = m.layerPointToLatLng(topLeft);
+      this._zoom = m.getZoom();
       this._topLeft = topLeft;
       this._w = w;
       this._h = h;
@@ -214,7 +223,7 @@
       c.height = Math.round(h * dpr);
       c.style.width = `${w}px`;
       c.style.height = `${h}px`;
-      L.DomUtil.setPosition(c, topLeft);
+      L.DomUtil.setTransform(c, topLeft, 1);
 
       this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this._draw();
