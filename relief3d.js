@@ -132,6 +132,7 @@
   function findNearestLift(mx, my) {
     let best = null, bestD = Infinity;
     for (const l of lifts) {
+      if (!l.showLabel) continue;
       const d = Math.hypot(l.mx - mx, l.my - my);
       if (d < bestD) { bestD = d; best = l; }
     }
@@ -154,7 +155,7 @@
     zoomControl: false,
   });
 
-  map.attributionControl.setPrefix('Vialattea Relief 3D v5 (60fps) • Hors-ligne');
+  map.attributionControl.setPrefix('Vialattea Relief 3D v6 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-relief-3d-base.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
@@ -402,8 +403,28 @@
         ctx.closePath();
       }
 
+      // Helper: find visible anchor point(s) along a polyline strictly inside the current screen!
+      function getVisibleAnchors(pts, repeatPx = 0) {
+        const vis = [];
+        for (let i = 0; i < pts.length; i++) {
+          const sx = toX(pts[i][0]), sy = toY(pts[i][1]);
+          if (sx >= 24 && sx <= W - 24 && sy >= 96 && sy <= H - 64) {
+            vis.push([sx, sy]);
+          }
+        }
+        if (vis.length === 0) return [];
+        if (vis.length === 1) return [vis[0]];
+        let vLen = 0;
+        for (let i = 1; i < vis.length; i++) vLen += Math.hypot(vis[i][0] - vis[i - 1][0], vis[i][1] - vis[i - 1][1]);
+        if (vLen < 28) return [];
+        if (repeatPx > 0 && vLen > repeatPx * 1.6) {
+          return [vis[Math.floor(vis.length * 0.25)], vis[Math.floor(vis.length * 0.75)]];
+        }
+        return [vis[Math.floor(vis.length * 0.5)]];
+      }
+
       // ---------------------------------------------------------------------
-      // PASS 4: ZOOM-ADAPTIVE PISTE NAME PILLS (screen-space collision-free!)
+      // PASS 4: ZOOM-ADAPTIVE PISTE NAME PILLS (anchored on visible screen path!)
       // ---------------------------------------------------------------------
       const placedBoxes = [];
       if (showLabels && z >= -0.75) {
@@ -414,28 +435,32 @@
 
         for (const p of namedPistes) {
           if (z < 0.25 && p.tier !== 1) continue;
-          if (p.mx < vMinX || p.mx > vMaxX || p.my < vMinY || p.my > vMaxY) continue;
-          const sx = toX(p.mx), sy = toY(p.my);
+          if (p.bb[2] < vMinX || p.bb[0] > vMaxX || p.bb[3] < vMinY || p.bb[1] > vMaxY) continue;
+          const anchors = z >= 0.75 ? getVisibleAnchors(p.p, 340) : [[toX(p.mx), toY(p.my)]];
           const tw = ctx.measureText(p.n).width + 10;
           const th = pFont + 6;
-          if (placedBoxes.some((b) => Math.abs(b.x - sx) < (b.w + tw) / 2 + 5 && Math.abs(b.y - sy) < (b.h + th) / 2 + 4)) {
-            continue;
-          }
-          placedBoxes.push({ x: sx, y: sy, w: tw, h: th });
 
-          fillRoundRect(sx - tw / 2, sy - th / 2, tw, th, 4);
-          ctx.fillStyle = p.color;
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(p.n, sx, sy + 0.5);
+          for (const [sx, sy] of anchors) {
+            if (sx < 16 || sx > W - 16 || sy < 86 || sy > H - 40) continue;
+            if (placedBoxes.some((b) => Math.abs(b.x - sx) < (b.w + tw) / 2 + 6 && Math.abs(b.y - sy) < (b.h + th) / 2 + 5)) {
+              continue;
+            }
+            placedBoxes.push({ x: sx, y: sy, w: tw, h: th });
+
+            fillRoundRect(sx - tw / 2, sy - th / 2, tw, th, 4);
+            ctx.fillStyle = p.color;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(p.n, sx, sy + 0.5);
+          }
         }
       }
 
       // ---------------------------------------------------------------------
-      // PASS 5: ZOOM-ADAPTIVE LIFT BADGES (clickable via hitLiftBoxes!)
+      // PASS 5: ZOOM-ADAPTIVE LIFT BADGES (stay in view even at deep zoom!)
       // ---------------------------------------------------------------------
       const lFont = Math.round(9.6 * zScale * 10) / 10;
       const showLiftNames = showLabels && z >= -0.75;
@@ -443,7 +468,12 @@
 
       for (const l of visibleLifts) {
         if (!l.showLabel) continue;
-        const sx = toX(l.mx), sy = toY(l.my);
+        let sx = toX(l.mx), sy = toY(l.my);
+        // If global midpoint scrolled off-screen at deep zoom, anchor on visible segment of the lift!
+        if (z >= 0.75 && (sx < 30 || sx > W - 30 || sy < 100 || sy > H - 60)) {
+          const va = getVisibleAnchors(l.p, 0);
+          if (va.length > 0) { sx = va[0][0]; sy = va[0][1]; }
+        }
         if (sx < -60 || sx > W + 60 || sy < -30 || sy > H + 30) continue;
 
         const numStr = l.id || '▲';
