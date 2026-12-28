@@ -1,6 +1,6 @@
 (() => {
   const DATA = window.VIALATTEA_DATA;
-  const { imgW, imgH, crop, sectors, lifts, georef, demoSpots } = DATA;
+  const { imgW, imgH, crop, sectors, lifts, georef } = DATA;
 
   // =========================================================================
   // 1. THIN-PLATE SPLINE (TPS) GPS -> MAP PROJECTION
@@ -33,60 +33,210 @@
     let bestD = Infinity;
     for (const l of lifts) {
       const d = Math.hypot(l.x - mapX, l.y - mapY);
-      if (d < bestD) {
-        bestD = d;
-        best = l;
-      }
+      if (d < bestD) { bestD = d; best = l; }
     }
     return best;
   }
 
   // =========================================================================
-  // 2. LEAFLET MAP SETUP (L.CRS.Simple, 100% offline image overlay)
+  // 2. LEAFLET MAP SETUP (L.CRS.Simple, 100% offline)
   // =========================================================================
   const bounds = [[0, 0], [imgH, imgW]];
   const map = L.map('map', {
     crs: L.CRS.Simple,
     minZoom: -2.2,
-    maxZoom: 2.2,
+    maxZoom: 2.5,
     zoomSnap: 0.25,
     zoomDelta: 0.5,
-    wheelPxPerZoomLevel: 90,
+    wheelPxPerZoomLevel: 85,
     maxBounds: [[-350, -350], [imgH + 350, imgW + 350]],
     maxBoundsViscosity: 0.85,
     zoomControl: false,
     attributionControl: true,
   });
 
-  map.attributionControl.setPrefix('Vialattea 2026/2027 • TPS 57 GCPs OSM');
+  map.attributionControl.setPrefix('Vialattea 2D v16 (60fps) • Hors-ligne');
   L.imageOverlay('./assets/vialattea-map-2026.jpg', bounds).addTo(map);
   map.fitBounds(bounds);
 
   // =========================================================================
-  // 3. INTERACTIVE LIFT MARKERS (74 LIFTS)
+  // 3. SINGLE HIDPI 60 FPS CANVAS LAYER FOR ALL 74 LIFT BADGES (ZERO DOM LAG)
   // =========================================================================
-  const liftLayer = L.layerGroup().addTo(map);
-  const markerById = new Map();
-
-  for (const lift of lifts) {
-    const sector = sectors[lift.sector];
-    const icon = L.divIcon({
-      className: 'lift-marker-wrap',
-      html: `<div class="lift-pill" style="--c:${sector.color}"><span class="lift-pill-num">${lift.id}</span><span class="lift-pill-name">${lift.name}</span></div>`,
-      iconSize: [0, 0],
-    });
-    const m = L.marker([lift.y, lift.x], { icon, riseOnHover: true }).addTo(liftLayer);
-    m.on('click', () => openLiftSheet(lift));
-    markerById.set(String(lift.id), { marker: m, lift });
-  }
-
-  // Toggle full lift names vs compact numbers
-  const btnLabels = document.getElementById('btn-labels');
   let showLabels = true;
+  let hitLiftBoxes = [];
+
+  const LiftCanvasLayer = L.Layer.extend({
+    onAdd(m) {
+      this._map = m;
+      const c = L.DomUtil.create('canvas', 'leaflet-zoom-animated ski-vector-canvas');
+      c.style.pointerEvents = 'none';
+      this._canvas = c;
+      this._ctx = c.getContext('2d');
+      m.getPanes().overlayPane.appendChild(c);
+
+      m.on('moveend zoomend resize viewreset', this._reset, this);
+      m.on('zoom', this._onZoom, this);
+      if (m.options.zoomAnimation && L.Browser.any3d) {
+        m.on('zoomanim', this._animateZoom, this);
+      }
+      this._reset();
+    },
+
+    onRemove(m) {
+      L.DomUtil.remove(this._canvas);
+      m.off('moveend zoomend resize viewreset', this._reset, this);
+      m.off('zoom', this._onZoom, this);
+      m.off('zoomanim', this._animateZoom, this);
+    },
+
+    _updateTransform(center, zoom) {
+      if (!this._nw) return;
+      const m = this._map;
+      const scale = m.getZoomScale(zoom, this._zoom);
+      const offset = m._latLngToNewLayerPoint(this._nw, zoom, center);
+      L.DomUtil.setTransform(this._canvas, offset, scale);
+    },
+
+    _onZoom() {
+      this._updateTransform(this._map.getCenter(), this._map.getZoom());
+    },
+
+    _animateZoom(e) {
+      this._updateTransform(e.center, e.zoom);
+    },
+
+    _reset() {
+      const m = this._map;
+      const size = m.getSize();
+      const pad = Math.round(Math.max(size.x, size.y) * 0.15);
+      const topLeft = m.containerPointToLayerPoint([-pad, -pad]);
+      const w = size.x + pad * 2;
+      const h = size.y + pad * 2;
+      this._nw = m.layerPointToLatLng(topLeft);
+      this._zoom = m.getZoom();
+      this._topLeft = topLeft;
+      this._w = w;
+      this._h = h;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const c = this._canvas;
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      c.style.width = `${w}px`;
+      c.style.height = `${h}px`;
+      L.DomUtil.setTransform(c, topLeft, 1);
+
+      this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this._draw();
+    },
+
+    _draw() {
+      const m = this._map;
+      const ctx = this._ctx;
+      const ox = this._topLeft.x;
+      const oy = this._topLeft.y;
+      const W = this._w;
+      const H = this._h;
+      const z = m.getZoom();
+
+      ctx.clearRect(0, 0, W, H);
+      hitLiftBoxes = [];
+
+      const p0 = m.latLngToLayerPoint([0, 0]);
+      const p1 = m.latLngToLayerPoint([1000, 1000]);
+      const scaleX = (p1.x - p0.x) / 1000;
+      const scaleY = (p1.y - p0.y) / 1000;
+      const baseX = p0.x - ox;
+      const baseY = p0.y - oy;
+      const toX = (mx) => baseX + mx * scaleX;
+      const toY = (my) => baseY + my * scaleY;
+
+      const zScale = Math.max(0.76, Math.min(1.32, 0.94 + z * 0.16));
+      const lFont = Math.round(9.4 * zScale * 10) / 10;
+      const showNames = showLabels && z >= -1.0;
+
+      function fillRoundRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      for (const lift of lifts) {
+        const sx = toX(lift.x), sy = toY(lift.y);
+        if (sx < -80 || sx > W + 80 || sy < -30 || sy > H + 30) continue;
+
+        const color = sectors[lift.sector].color;
+        const numStr = String(lift.id);
+        ctx.font = `800 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        const numW = Math.max(18, ctx.measureText(numStr).width + 8);
+        const h = lFont + 7;
+
+        let totalW = numW;
+        if (showNames) {
+          ctx.font = `700 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+          totalW += ctx.measureText(lift.name).width + 9;
+        }
+
+        const bx = sx - totalW / 2;
+        const by = sy - h / 2;
+        hitLiftBoxes.push({ lift, x1: bx + ox, y1: by + oy, x2: bx + totalW + ox, y2: by + h + oy });
+
+        fillRoundRect(bx, by, totalW, h, showNames ? 4 : h / 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        fillRoundRect(bx, by, numW, h, showNames ? 3 : h / 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(numStr, bx + numW / 2, sy + 0.5);
+
+        if (showNames) {
+          ctx.textAlign = 'left';
+          ctx.font = `700 ${lFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+          ctx.fillStyle = '#0f1c2e';
+          ctx.fillText(lift.name, bx + numW + 4.5, sy + 0.5);
+        }
+      }
+    },
+  });
+
+  const liftCanvasLayer = new LiftCanvasLayer().addTo(map);
+  const liftById = new Map(lifts.map((l) => [String(l.id), l]));
+
+  // Instant Canvas tap hit-testing
+  map.on('click', (e) => {
+    searchResults.classList.add('hidden');
+    const lp = e.layerPoint;
+    for (let i = hitLiftBoxes.length - 1; i >= 0; i--) {
+      const b = hitLiftBoxes[i];
+      if (lp.x >= b.x1 - 5 && lp.x <= b.x2 + 5 && lp.y >= b.y1 - 5 && lp.y <= b.y2 + 5) {
+        openLiftSheet(b.lift);
+        return;
+      }
+    }
+  });
+
+  const btnLabels = document.getElementById('btn-labels');
   btnLabels.addEventListener('click', () => {
     showLabels = !showLabels;
     btnLabels.classList.toggle('active', showLabels);
-    document.body.classList.toggle('labels-hidden', !showLabels);
+    liftCanvasLayer._draw();
   });
 
   // =========================================================================
@@ -148,24 +298,23 @@
   }
 
   sectorChips.addEventListener('click', (e) => {
-    const btn = e.target.closest('.chip');
+    const btn = e.target.closest('.chip[data-sector]');
     if (!btn) return;
-    sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    sectorChips.querySelectorAll('.chip[data-sector]').forEach((c) => c.classList.remove('active'));
     btn.classList.add('active');
     const secId = btn.dataset.sector;
     if (secId === 'all') {
-      map.flyToBounds(bounds, { duration: 0.6 });
+      map.flyToBounds(bounds, { duration: 0.55 });
     } else if (sectors[secId]) {
-      map.flyToBounds(sectors[secId].bounds, { duration: 0.6, padding: [20, 20] });
+      map.flyToBounds(sectors[secId].bounds, { duration: 0.55, padding: [20, 20] });
     }
   });
 
   document.getElementById('btn-reset').addEventListener('click', () => {
-    sectorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.dataset.sector === 'all'));
-    map.flyToBounds(bounds, { duration: 0.6 });
+    sectorChips.querySelectorAll('.chip[data-sector]').forEach((c) => c.classList.toggle('active', c.dataset.sector === 'all'));
+    map.flyToBounds(bounds, { duration: 0.55 });
   });
 
-  // Search bar
   const searchInput = document.getElementById('search-input');
   const searchResults = document.getElementById('search-results');
   const searchClear = document.getElementById('search-clear');
@@ -177,15 +326,9 @@
   function renderSearch(q) {
     const clean = norm(q).trim();
     searchClear.classList.toggle('hidden', !clean);
-    if (!clean) {
-      searchResults.classList.add('hidden');
-      return;
-    }
+    if (!clean) { searchResults.classList.add('hidden'); return; }
     const hits = lifts.filter(
-      (l) =>
-        norm(l.name).includes(clean) ||
-        norm(String(l.id)) === clean ||
-        norm(sectors[l.sector].title).includes(clean)
+      (l) => norm(l.name).includes(clean) || norm(String(l.id)) === clean || norm(sectors[l.sector].title).includes(clean)
     ).slice(0, 12);
 
     if (hits.length === 0) {
@@ -209,28 +352,20 @@
   }
 
   searchInput.addEventListener('input', (e) => renderSearch(e.target.value));
-  searchClear.addEventListener('click', () => {
-    searchInput.value = '';
-    renderSearch('');
-    searchInput.focus();
-  });
+  searchClear.addEventListener('click', () => { searchInput.value = ''; renderSearch(''); searchInput.focus(); });
   searchResults.addEventListener('click', (e) => {
     const item = e.target.closest('.search-item');
     if (!item || !item.dataset.id) return;
-    const entry = markerById.get(item.dataset.id);
-    if (!entry) return;
+    const lift = liftById.get(item.dataset.id);
+    if (!lift) return;
     searchResults.classList.add('hidden');
     searchInput.blur();
-    map.flyTo([entry.lift.y, entry.lift.x], 0.75, { duration: 0.65 });
-    openLiftSheet(entry.lift);
-  });
-
-  map.on('click', () => {
-    searchResults.classList.add('hidden');
+    map.flyTo([lift.y, lift.x], 0.75, { duration: 0.6 });
+    openLiftSheet(lift);
   });
 
   // =========================================================================
-  // 6. REAL-TIME GPS TRACKING & DEMO SIMULATOR
+  // 6. REAL-TIME GPS TRACKING
   // =========================================================================
   const btnGps = document.getElementById('btn-gps');
   const gpsBanner = document.getElementById('gps-banner');
@@ -240,7 +375,6 @@
   let gpsMarker = null;
   let gpsAccuracyCircle = null;
   let followGps = false;
-  let isDemo = false;
 
   const gpsIcon = L.divIcon({
     className: 'gps-beacon-wrap',
@@ -255,13 +389,10 @@
     gpsBanner.classList.remove('hidden');
   }
 
-  function updateGpsPosition(lat, lon, accuracyMeters = 15, altitude = null, demoLabel = null) {
+  function updateGpsPosition(lat, lon, accuracyMeters = 15, altitude = null) {
     const proj = gpsToMap(lat, lon);
     if (!proj.inside) {
-      showGpsBanner(
-        `Hors du domaine Vialattea (${lat.toFixed(4)}, ${lon.toFixed(4)}) — essaie le mode Démo !`,
-        'error'
-      );
+      showGpsBanner(`Hors du domaine Vialattea (${lat.toFixed(4)}, ${lon.toFixed(4)})`, 'error');
       return;
     }
 
@@ -271,15 +402,10 @@
       gpsMarker.setLatLng([proj.y, proj.x]);
     }
 
-    // Approximate map pixels per meter (~0.24 px/m on panoramic view)
     const radiusPx = Math.max(18, Math.min(140, accuracyMeters * 0.35));
     if (!gpsAccuracyCircle) {
       gpsAccuracyCircle = L.circle([proj.y, proj.x], {
-        radius: radiusPx,
-        color: '#0284c7',
-        weight: 1.5,
-        fillColor: '#38bdf8',
-        fillOpacity: 0.16,
+        radius: radiusPx, color: '#0284c7', weight: 1.5, fillColor: '#38bdf8', fillOpacity: 0.16,
       }).addTo(map);
     } else {
       gpsAccuracyCircle.setLatLng([proj.y, proj.x]);
@@ -289,19 +415,15 @@
     const nearest = findNearestLift(proj.x, proj.y);
     const altStr = altitude != null ? ` • ${Math.round(altitude)} m` : '';
     const nearStr = nearest ? ` • Près de [${nearest.id}] ${nearest.name}` : '';
-    if (demoLabel) {
-      showGpsBanner(`DÉMO : ${demoLabel}${nearStr}`, 'demo');
-    } else {
-      showGpsBanner(`GPS ±${Math.round(accuracyMeters)} m${altStr}${nearStr}`);
-    }
+    showGpsBanner(`GPS ±${Math.round(accuracyMeters)} m${altStr}${nearStr}`);
 
     if (followGps) {
-      map.flyTo([proj.y, proj.x], Math.max(map.getZoom(), 0.5), { duration: 0.65 });
+      map.flyTo([proj.y, proj.x], Math.max(map.getZoom(), 0.5), { duration: 0.6 });
       followGps = false;
     }
   }
 
-  function startRealGps() {
+  btnGps.addEventListener('click', () => {
     if (!('geolocation' in navigator)) {
       showGpsBanner('GPS non disponible sur ce navigateur', 'error');
       return;
@@ -310,45 +432,29 @@
     btnGps.classList.add('tracking');
     showGpsBanner('Acquisition du signal GPS…');
 
-    if (watchId !== null) {
-      navigator.geolocation.clearWatch(watchId);
-    }
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
     watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        updateGpsPosition(
-          pos.coords.latitude,
-          pos.coords.longitude,
-          pos.coords.accuracy,
-          pos.coords.altitude,
-          null
-        );
-      },
+      (pos) => updateGpsPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude),
       (err) => {
         const msg =
-          err.code === 1
-            ? 'Autorisation GPS refusée (active la localisation)'
-            : err.code === 2
-            ? 'Signal GPS indisponible (teste le mode Démo)'
-            : 'Délai GPS dépassé';
+          err.code === 1 ? 'Autorisation GPS refusée (active la localisation)'
+          : err.code === 2 ? 'Signal GPS indisponible'
+          : 'Délai GPS dépassé';
         showGpsBanner(msg, 'error');
         btnGps.classList.remove('tracking');
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
-  }
-
-  btnGps.addEventListener('click', () => {
-    startRealGps();
   });
 
   // =========================================================================
-  // 7. SERVICE WORKER REGISTRATION (100% OFFLINE SUPPORT)
+  // 7. SERVICE WORKER REGISTRATION (100% OFFLINE + AUTO-UPDATE)
   // =========================================================================
   const toast = document.getElementById('toast');
   function showToast(msg) {
     toast.textContent = msg;
     toast.classList.remove('hidden');
-    setTimeout(() => toast.classList.add('hidden'), 3200);
+    setTimeout(() => toast.classList.add('hidden'), 2800);
   }
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
@@ -358,7 +464,7 @@
     });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
       reg.update();
-      showToast('Carte Vialattea prête hors-ligne ✓');
+      showToast('Carte Vialattea 2D (60fps) prête hors-ligne ✓');
     }).catch(() => {});
   }
 })();
